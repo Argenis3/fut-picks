@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+data/raw/
+data/api/
+.env
+.pytest_cache/
+.streamlit/secrets.toml
+# Lo que la app genera al usarse (predicciones guardadas, automejora): local de cada PC
+data/*.csv
+data/*.json

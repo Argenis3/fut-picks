@@ -1,0 +1,12 @@
+# Configuración de Streamlit (sirve igual en tu PC y en Streamlit Community Cloud).
+[server]
+headless = true
+runOnSave = false
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Menú de arriba a la derecha reducido: en el celular ocupa menos.
+toolbarMode = "minimal"
+
