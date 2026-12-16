@@ -44,7 +44,7 @@ def explain_pick(model: DixonColes, home: str, away: str, market: str, odds: flo
                  is_cup: bool = False, team_league: dict[str, str] | None = None,
                  league_names: dict[str, str] | None = None,
                  form: dict[str, str | None] | None = None,
-                 backtest_gain: float | None = None) -> list[str]:
+                 backtest_gain: float | None = None, domestic: bool = False) -> list[str]:
     """Devuelve una lista de frases cortas: primero el porqué, al final las advertencias."""
     why, warn = [], []
     implied = 1 / odds
@@ -57,7 +57,7 @@ def explain_pick(model: DixonColes, home: str, away: str, market: str, odds: flo
     lam, mu = model.expected_goals(home, away)
     why.append(f"Goles esperados: {home} {lam:.2f} - {mu:.2f} {away}.")
 
-    scope = "en Europa" if is_cup else "en la liga"
+    scope = ("en el país" if domestic else "en Europa") if is_cup else "en la liga"
     parts = []
     for t in (home, away):
         rk = _rank(model, t)
@@ -78,12 +78,17 @@ def explain_pick(model: DixonColes, home: str, away: str, market: str, odds: flo
     for t in (home, away):
         if not model.knows(t):
             warn.append(f"{t} no tiene historial en nuestros datos: el modelo lo trata como un equipo promedio "
-                        + ("de 'otras ligas'." if is_cup else "de la liga (o como recién ascendido)."))
+                        + (("de las divisiones sin datos (por debajo de la más baja que tenemos)." if domestic
+                            else "de 'otras ligas'.") if is_cup else "de la liga (o como recién ascendido)."))
         elif is_cup and team_league is not None and t not in team_league:
-            warn.append(f"{t} viene de una liga sin datos gratis: el modelo solo lo conoce por sus partidos europeos.")
+            warn.append(f"{t} viene de una liga sin datos gratis: el modelo solo lo conoce por sus partidos "
+                        + ("de copa." if domestic else "europeos."))
     if abs(p_model - p_market) > 0.15:
         warn.append("La diferencia entre modelo y mercado es muy grande. Casi siempre significa que el mercado sabe "
                     "algo que el modelo no (lesiones, rotaciones, alineación): revísalo antes de apostar.")
+    if is_cup and domestic:
+        warn.append("En copas nacionales los grandes suelen rotar y la prórroga/penales no cuentan para el 1X2: "
+                    "revisa alineaciones antes de apostar.")
     if is_cup:
         warn.append("En copas no hay cuotas históricas gratis para comprobar si el modelo le gana al mercado; "
                     "el backtest de copas solo prueba que el modelo distingue bien a los equipos.")

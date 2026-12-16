@@ -10,6 +10,10 @@ existe) y dice de qué fuente se obtiene:
 - "cups":     Champions, Europa League y Conference League. Calendario y resultados de fixturedownload.com;
                el modelo se ajusta con TODAS las ligas europeas a la vez más los
                partidos de copas europeas (ver futpicks/europe.py).
+- "dcup":     copas nacionales (EFL Cup, FA Cup, Copa del Rey...). Calendario y
+               resultados de la API pública de ESPN (`espn_slug`); el modelo se
+               ajusta con las divisiones de ese país más los partidos de sus copas
+               (ver futpicks/domestic.py).
 - "api":      solo disponibles vía API-Football (requiere clave). Arabia no
                está en ninguna fuente gratis.
 
@@ -39,6 +43,8 @@ class League:
     default: bool = True         # seleccionada por defecto en la app
     europe: bool = False         # entra al modelo conjunto europeo (para las copas europeas)
     fd_file: str | None = None   # nombre del CSV en football-data si no coincide con el código (SWZ, DNK...)
+    espn_slug: str | None = None  # copas nacionales: competición en la API de ESPN
+    country: str | None = None    # copas nacionales: país (llave de COUNTRY_LEAGUES)
 
 
 LEAGUES: dict[str, League] = {
@@ -74,6 +80,24 @@ LEAGUES: dict[str, League] = {
         League("IRL", "Premier Division (Irlanda)", "fd_extra", 357, calendar_year=True, default=False, europe=True),
         League("FIN", "Veikkausliiga (Finlandia)", "fd_extra", 244, calendar_year=True, default=False, europe=True),
         League("SAU", "Saudi Pro League", "api", 307),
+        # Divisiones inferiores: no se muestran por defecto, pero dan fuerza a los
+        # equipos chicos que se cuelan en las copas nacionales (y se pueden seguir)
+        League("E2", "League One (Inglaterra)", "fd_main", 41, default=False),
+        League("E3", "League Two (Inglaterra)", "fd_main", 42, default=False),
+        League("EC", "National League (Inglaterra)", "fd_main", 43, default=False),
+        League("SP2", "LaLiga 2 (España)", "fd_main", 141, default=False),
+        League("I2", "Serie B (Italia)", "fd_main", 136, default=False),
+        League("D2", "2. Bundesliga (Alemania)", "fd_main", 79, default=False),
+        League("F2", "Ligue 2 (Francia)", "fd_main", 62, default=False),
+        # Copas nacionales (calendario y resultados de ESPN)
+        League("EFLC", "EFL Cup (Carabao)", "dcup", 48, espn_slug="eng.league_cup", country="ENG"),
+        League("FAC", "FA Cup", "dcup", 45, espn_slug="eng.fa", country="ENG"),
+        League("CDR", "Copa del Rey", "dcup", 143, espn_slug="esp.copa_del_rey", country="ESP"),
+        League("CIT", "Coppa Italia", "dcup", 137, espn_slug="ita.coppa_italia", country="ITA"),
+        League("DFB", "DFB-Pokal", "dcup", 81, espn_slug="ger.dfb_pokal", country="GER"),
+        League("CDF", "Coupe de France", "dcup", 66, espn_slug="fra.coupe_de_france", country="FRA"),
+        League("KNVB", "KNVB Beker (Países Bajos)", "dcup", 90, espn_slug="ned.cup", country="NED"),
+        League("TDP", "Taça de Portugal", "dcup", 96, espn_slug="por.taca.portugal", country="POR"),
     ]
 }
 
@@ -83,13 +107,31 @@ FIXTURES_BASE = "https://fixturedownload.com/feed/json"
 # Copas europeas que se usan para conectar ligas en el modelo de Champions
 EURO_CUPS = ["champions-league", "europa-league", "conference-league"]
 CUP_CODES = ["CL", "EL", "ECL"]
+# Copas nacionales: ligas de cada país que entran a su modelo (de primera hacia abajo)
+COUNTRY_LEAGUES: dict[str, list[str]] = {
+    "ENG": ["E0", "E1", "E2", "E3", "EC"],
+    "ESP": ["SP1", "SP2"],
+    "ITA": ["I1", "I2"],
+    "GER": ["D1", "D2"],
+    "FRA": ["F1", "F2"],
+    "NED": ["N1"],
+    "POR": ["P1"],
+}
+DOMESTIC_CUPS = [c for c, lg in LEAGUES.items() if lg.source == "dcup"]
+
+
+def is_cup(code: str) -> bool:
+    """Copa europea o nacional (se predicen con un modelo de varias ligas, no con uno propio)."""
+    return LEAGUES[code].source in ("cups", "dcup")
 
 # Grupos para navegar la app. El orden de cada lista es el orden en pantalla.
 # Una liga que sigas y no esté en ningún grupo cae en "Más Europa".
 GROUPS: dict[str, list[str]] = {
     "Ligas top": ["E0", "SP1", "I1", "D1", "F1"],
     "Copas europeas": ["CL", "EL", "ECL"],
-    "Más Europa": ["E1", "N1", "P1", "SC0", "T1", "B1", "G1", "AUT", "SUI", "DEN", "NOR", "SWE", "POL", "ROU", "IRL", "FIN"],
+    "Copas nacionales": ["EFLC", "FAC", "CDR", "CIT", "DFB", "CDF", "KNVB", "TDP"],
+    "Más Europa": ["E1", "N1", "P1", "SC0", "T1", "B1", "G1", "AUT", "SUI", "DEN", "NOR", "SWE", "POL", "ROU", "IRL", "FIN",
+                   "E2", "E3", "EC", "SP2", "I2", "D2", "F2"],
     "América": ["MEX", "USA"],
     "Asia": ["SAU"],
 }

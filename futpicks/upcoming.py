@@ -6,7 +6,8 @@
 Se parte del calendario, se traducen los nombres a los de football-data, y a
 cada partido se le pegan las cuotas si football-data ya las publicó. Las ligas
 sin calendario (Bélgica, Grecia, Liga MX...) solo aparecen cuando
-football-data publica sus cuotas.
+football-data publica sus cuotas. Las copas nacionales sacan su calendario de
+ESPN (futpicks/domestic.py).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from .data import NORMALIZED_COLUMNS
 from .europe import map_cup_names
 from .names import match_team, normalize
 import difflib
-from . import schedule
+from . import domestic, schedule
 
 
 def _in_window(df: pd.DataFrame, now: pd.Timestamp, until: pd.Timestamp) -> pd.DataFrame:
@@ -39,12 +40,19 @@ def assemble(
     team_lists: dict[str, list[str]],
     europe_team_league: dict[str, str] | None = None,
     cal_loader: Callable = schedule.upcoming,
+    domestic_tl: dict[str, dict[str, str]] | None = None,
+    dcal_loader: Callable = domestic.upcoming,
 ) -> pd.DataFrame:
+    """`domestic_tl`: para cada copa nacional, la liga de cada equipo de su modelo
+    (sirve para traducir los nombres de ESPN a los de football-data)."""
     odds_cols = [c for c in NORMALIZED_COLUMNS if c.startswith(("odds_", "close_"))]
     frames = []
     for code in codes:
         lg = LEAGUES[code]
-        cal = cal_loader(code, now, until) if lg.fixture_slug else pd.DataFrame()
+        if lg.source == "dcup":
+            cal = dcal_loader(code, now, until)
+        else:
+            cal = cal_loader(code, now, until) if lg.fixture_slug else pd.DataFrame()
         fdx = fd_fixtures[fd_fixtures["league"] == code] if not fd_fixtures.empty else pd.DataFrame()
         if not fdx.empty:
             fdx = _in_window(fdx, now, until)
@@ -56,11 +64,7 @@ def assemble(
 
         # Traducir nombres del calendario a los de football-data
         names = sorted(set(cal["home"]) | set(cal["away"]))
-        if lg.source == "cups":
-            mapping = map_cup_names(names, europe_team_league or {})
-        else:
-            cands = team_lists.get(code, [])
-            mapping = {n: (match_team(n, cands) or n) for n in names}
+        mapping = _name_map(code, names, team_lists, europe_team_league, domestic_tl)
         cal = cal.assign(home=cal["home"].map(mapping), away=cal["away"].map(mapping))
 
         out = pd.DataFrame({c: np.nan for c in NORMALIZED_COLUMNS}, index=cal.index)
@@ -88,6 +92,16 @@ def assemble(
     return res.sort_values("date").reset_index(drop=True)
 
 
+def _name_map(code, names, team_lists, europe_team_league=None, domestic_tl=None) -> dict[str, str]:
+    src = LEAGUES[code].source
+    if src == "cups":
+        return map_cup_names(names, europe_team_league or {})
+    if src == "dcup":
+        return map_cup_names(names, (domestic_tl or {}).get(code, {}))
+    cands = team_lists.get(code, [])
+    return {n: (match_team(n, cands) or n) for n in names}
+
+
 def attach_external_odds(
     fx: pd.DataFrame,
     ext: pd.DataFrame,
@@ -96,6 +110,7 @@ def attach_external_odds(
     until: pd.Timestamp,
     team_lists: dict[str, list[str]],
     europe_team_league: dict[str, str] | None = None,
+    domestic_tl: dict[str, dict[str, str]] | None = None,
 ) -> pd.DataFrame:
     """Pega cuotas de otra fuente (The Odds API) a los partidos sin cuotas de una liga.
 
@@ -108,11 +123,7 @@ def attach_external_odds(
     if ext.empty:
         return fx
     names = sorted(set(ext["home"]) | set(ext["away"]))
-    if LEAGUES[code].source == "cups":
-        mapping = map_cup_names(names, europe_team_league or {})
-    else:
-        cands = team_lists.get(code, [])
-        mapping = {n: (match_team(n, cands) or n) for n in names}
+    mapping = _name_map(code, names, team_lists, europe_team_league, domestic_tl)
     ext = ext.assign(home=ext["home"].map(mapping), away=ext["away"].map(mapping))
     odds = ["odds_h", "odds_d", "odds_a", "odds_over25", "odds_under25"]
 

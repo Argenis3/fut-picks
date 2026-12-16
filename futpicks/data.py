@@ -288,6 +288,8 @@ def load_league(code: str, seasons_back: int = DEFAULT_SEASONS_BACK, today: date
         return unify_spellings(load_fd_main(code, seasons_back, today))
     if lg.source == "fd_extra":
         return unify_spellings(load_fd_extra(code, seasons_back, today))
+    if lg.source == "dcup":
+        raise ValueError("Las copas nacionales no tienen histórico propio: usa futpicks/domestic.py")
     if lg.source == "cups":
         raise ValueError("La Champions no tiene histórico propio: usa el modelo europeo (futpicks/europe.py)")
     if lg.source == "api":
