@@ -2,7 +2,7 @@
 
 App para analizar apuestas de fútbol (1X2, over/under, ambos anotan, hándicaps, marcador exacto) con un modelo Dixon-Coles y compararlas contra las cuotas del mercado.
 
-Ligas: Premier League, Championship, LaLiga, Serie A, Bundesliga, Ligue 1, Eredivisie, Süper Lig, Escocia, Portugal, Bélgica, Grecia, Liga MX y MLS con datos gratis de football-data.co.uk, más Champions League con un modelo conjunto europeo. Saudi Pro League se activa con una clave de API-Football.
+Ligas: Premier League, Championship, LaLiga, Serie A, Bundesliga, Ligue 1, Eredivisie, Süper Lig, Escocia, Portugal, Bélgica, Grecia, Liga MX y MLS con datos gratis de football-data.co.uk, más Champions League con un modelo conjunto europeo y copas nacionales (EFL Cup, FA Cup, Copa del Rey, Coppa Italia, DFB-Pokal, Coupe de France, KNVB Beker, Taça de Portugal) con un modelo por país y calendario de ESPN. Saudi Pro League se activa con una clave de API-Football.
 
 ## Arrancar (Windows)
 
@@ -67,7 +67,8 @@ futpicks/data.py        descarga, caché y normalización de datos
 futpicks/model.py       modelo Dixon-Coles (ajuste con gradiente analítico)
 futpicks/counts.py      modelo de córners y tarjetas (binomial negativa)
 futpicks/europe.py      modelo conjunto europeo para Champions, Europa y Conference League
-futpicks/cup_backtest.py backtest de las copas europeas
+futpicks/domestic.py    copas nacionales: calendario de ESPN y modelo por país (todas sus divisiones + copas)
+futpicks/cup_backtest.py backtest de las copas europeas y nacionales
 futpicks/explain.py     el porqué de cada pick
 futpicks/espn.py        estadísticas por jugador de ESPN (remates, a puerta, tarjetas)
 futpicks/schedule.py    calendario de próximos partidos (fixturedownload.com)
