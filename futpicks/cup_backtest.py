@@ -35,10 +35,16 @@ _EPS = 1e-12
 
 
 def walk_forward_cups(histories: dict[str, pd.DataFrame], cups: pd.DataFrame, test_start,
-                      refit_days: int = 28, train_years: float = 3.0, **model_kw) -> pd.DataFrame:
-    """Una fila por partido de copa con las probabilidades que habría dado el modelo."""
+                      refit_days: int = 28, train_years: float = 3.0, cup_comps: list[str] | None = None,
+                      post_fit=None, **model_kw) -> pd.DataFrame:
+    """Una fila por partido de copa con las probabilidades que habría dado el modelo.
+
+    `cup_comps`: qué competiciones se prueban (por defecto las tres europeas; para
+    copas nacionales, sus códigos). `post_fit`: función que retoca el modelo recién
+    ajustado (las copas nacionales aplican el tope de la liga "OTRA").
+    """
     matches, tl, _ = build_dataset(histories, cups)
-    is_cup = matches["comp"].isin(list(CUP_NAME))
+    is_cup = matches["comp"].isin(cup_comps or list(CUP_NAME))
     test_start = pd.Timestamp(test_start)
     test = matches[is_cup & (matches["date"] >= test_start)]
     if test.empty:
@@ -53,6 +59,8 @@ def walk_forward_cups(histories: dict[str, pd.DataFrame], cups: pd.DataFrame, te
             m = DixonColes(**model_kw).fit(train, as_of=w0, team_league=tl)
         except ValueError:
             continue
+        if post_fit is not None:
+            m = post_fit(m)
         for _, r in t.iterrows():
             p = markets_from_matrix(m.score_matrix(r["home"], r["away"]))
             lam, mu = m.expected_goals(r["home"], r["away"])

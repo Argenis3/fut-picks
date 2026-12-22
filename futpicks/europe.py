@@ -71,13 +71,13 @@ def fit_europe(histories: dict[str, pd.DataFrame], cups: pd.DataFrame,
     return model, mapping
 
 
-def league_strength(model: DixonColes) -> pd.DataFrame:
+def league_strength(model: DixonColes, other_label: str = "Otras ligas (sin datos)") -> pd.DataFrame:
     """Nivel de cada liga: goles que marcaría/recibiría su equipo promedio contra el promedio europeo."""
     import numpy as np
     rows = []
     for lg, a in model.league_attack.items():
         d = model.league_defence[lg]
-        name = LEAGUES[lg].name if lg in LEAGUES else "Otras ligas (sin datos)"
+        name = LEAGUES[lg].name if lg in LEAGUES else other_label
         rows.append({"liga": name, "ataque": a, "defensa": d, "fuerza": a - d,
                      "goles_a_favor_esp": float(np.exp(model.base + a)),
                      "goles_en_contra_esp": float(np.exp(model.base + d))})

@@ -37,6 +37,19 @@ SPORT_KEYS = {
     "ECL": "soccer_uefa_europa_conference_league", "POL": "soccer_poland_ekstraklasa", "SAU": "soccer_saudi_arabia_pro_league",
     "AUT": "soccer_austria_bundesliga", "SUI": "soccer_switzerland_superleague",
     "DEN": "soccer_denmark_superliga", "NOR": "soccer_norway_eliteserien", "SWE": "soccer_sweden_allsvenskan",
+    "E2": "soccer_england_league1", "E3": "soccer_england_league2", "SP2": "soccer_spain_segunda_division",
+    "I2": "soccer_italy_serie_b", "D2": "soccer_germany_bundesliga2", "F2": "soccer_france_ligue_two",
+    # Copas nacionales
+    "EFLC": "soccer_england_efl_cup", "FAC": "soccer_fa_cup", "CDR": "soccer_spain_copa_del_rey",
+    "DFB": "soccer_germany_dfb_pokal", "CDF": "soccer_france_coupe_de_france",
+}
+# Para las que no sabemos la llave exacta, se busca por título en /v4/sports
+# (la lista de deportes es gratis: no gasta créditos).
+SPORT_TITLES = {
+    "CIT": ["coppa italia"], "KNVB": ["knvb", "dutch cup", "netherlands cup"],
+    "TDP": ["taca de portugal", "portugal cup"], "EFLC": ["efl cup", "carabao"],
+    "FAC": ["fa cup"], "CDR": ["copa del rey"], "DFB": ["dfb pokal", "dfb-pokal"],
+    "CDF": ["coupe de france"],
 }
 
 
@@ -52,12 +65,60 @@ def credits_left() -> int | None:
     return None
 
 
+def active_sports(max_age_hours: float = 24) -> list[dict] | None:
+    """Deportes con mercados abiertos ahora (no gasta créditos). None si no se pudo consultar."""
+    key = get_key()
+    if not key:
+        return None
+    path = CACHE_DIR / "sports.json"
+    if path.exists() and time.time() - path.stat().st_mtime < max_age_hours * 3600:
+        return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        r = requests.get(BASE, params={"apiKey": key}, timeout=20)
+        r.raise_for_status()
+        data = r.json()
+    except (requests.RequestException, ValueError):
+        return None
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def has_sport(code: str) -> bool:
+    return code in SPORT_KEYS or code in SPORT_TITLES
+
+
+def sport_key(code: str, sports: list[dict] | None = None) -> str | None:
+    """Llave de The Odds API para una competición, o None si ahora no tiene mercados abiertos.
+
+    Si no hay lista de deportes (sin conexión), se usa la llave fija de SPORT_KEYS.
+    """
+    if sports is None:
+        return SPORT_KEYS.get(code)
+    active = {s["key"] for s in sports if s.get("active", True)}
+    if SPORT_KEYS.get(code) in active:
+        return SPORT_KEYS[code]
+    from .names import normalize
+    for s in sports:
+        if s["key"] in active and s.get("group", "Soccer") == "Soccer":
+            title = normalize(f"{s.get('title', '')} {s.get('description', '')}")
+            if any(normalize(t) in title for t in SPORT_TITLES.get(code, [])):
+                return s["key"]
+    return None
+
+
 def fetch_events(code: str, max_age_hours: float = 12) -> list[dict]:
     """Eventos con cuotas de una liga (con caché en disco)."""
     key = get_key()
-    sport = SPORT_KEYS.get(code)
-    if not key or not sport:
+    if not key or not has_sport(code):
         return []
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = CACHE_DIR / f"odds_{code}.json"
+    if path.exists() and time.time() - path.stat().st_mtime < max_age_hours * 3600:
+        return json.loads(path.read_text(encoding="utf-8"))
+    sport = sport_key(code, active_sports())
+    if not sport:
+        return []  # sin mercados abiertos (copa en pausa o eliminada): no se gasta un crédito
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path = CACHE_DIR / f"odds_{code}.json"
     if path.exists() and time.time() - path.stat().st_mtime < max_age_hours * 3600:
@@ -67,6 +128,8 @@ def fetch_events(code: str, max_age_hours: float = 12) -> list[dict]:
     })
     if r.status_code == 401:
         raise RuntimeError("The Odds API: la clave no es válida")
+    if r.status_code == 404:
+        return []  # llave desconocida o competición sin mercados
     r.raise_for_status()
     rem = r.headers.get("x-requests-remaining")
     if rem is not None:

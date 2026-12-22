@@ -26,8 +26,8 @@ import streamlit as st
 from futpicks import api_football, cup_backtest, espn, odds_api, tracker, tuning
 from futpicks.explain import explain_pick, recent_form
 from futpicks.backtest import evaluate, walk_forward
-from futpicks import schedule, upcoming
-from futpicks.config import CUP_CODES, DEFAULT_XI, DISPLAY_TZ, GROUPS, LEAGUES, group_of
+from futpicks import domestic, schedule, upcoming
+from futpicks.config import CUP_CODES, DEFAULT_XI, DISPLAY_TZ, GROUPS, LEAGUES, group_of, is_cup
 from futpicks.counts import CountModel, count_markets
 from futpicks.data import current_season_start, forget_downloads, load_fixtures, load_league, played
 from futpicks.europe import europe_codes, fit_europe, league_strength, map_cup_names
@@ -99,12 +99,32 @@ def get_europe_model(xi: float):
     return fit_europe(histories, cups, ridge=12.0, league_ridge=5.0, xi=xi)
 
 
+def _country_histories(country: str) -> dict[str, pd.DataFrame]:
+    hs = {}
+    for c in domestic.country_codes(country):
+        try:
+            hs[c] = get_history(c)
+        except Exception:  # noqa: BLE001 - una división caída no debe tumbar el modelo del país
+            continue
+    return hs
+
+
+@st.cache_resource(ttl=6 * 3600, show_spinner="Ajustando modelo del país (todas sus divisiones + copas)...")
+def get_domestic_model(country: str, xi: float):
+    """Modelo de un país para sus copas nacionales: (modelo, traducción de nombres de ESPN)."""
+    y = current_season_start()
+    cups = domestic.country_cup_results(country, [y - 2, y - 1, y])
+    return domestic.fit_domestic(_country_histories(country), cups, xi=xi)
+
+
 @st.cache_resource(ttl=6 * 3600, show_spinner="Ajustando modelo...")
 def get_model(code: str, xi: float, ridge: float) -> DixonColes:
     # xi y ridge forman parte de la llave del caché: si la automejora los
     # cambia, el modelo se vuelve a ajustar solo.
     if LEAGUES[code].source == "cups":
         return get_europe_model(DEFAULT_XI)[0]
+    if LEAGUES[code].source == "dcup":
+        return get_domestic_model(LEAGUES[code].country, DEFAULT_XI)[0]
     return DixonColes(xi=xi, ridge=ridge).fit(get_history(code))
 
 
@@ -124,13 +144,18 @@ def get_results(code: str) -> pd.DataFrame:
         tl = get_europe_model(DEFAULT_XI)[0].team_league
         mp = map_cup_names(list(cups["home"]) + list(cups["away"]), tl)
         return cups.assign(home=cups["home"].map(mp), away=cups["away"].map(mp))
+    if src == "dcup":
+        res = domestic.cup_results(code, [current_season_start()])
+        tl = get_domestic_model(LEAGUES[code].country, DEFAULT_XI)[0].team_league
+        mp = map_cup_names(list(res["home"]) + list(res["away"]), tl)
+        return res.assign(home=res["home"].map(mp), away=res["away"].map(mp))
     return pd.DataFrame(columns=["date", "home", "away", "hg", "ag"])
 
 
 @st.cache_resource(ttl=6 * 3600, show_spinner="Ajustando modelo de córners/tarjetas...")
 def get_count_model(code: str, stat: str, xi: float) -> CountModel | None:
     """None si la liga no trae córners/tarjetas (Liga MX y MLS en football-data)."""
-    if LEAGUES[code].source == "cups":
+    if is_cup(code):
         return None
     try:
         return CountModel(stat=stat, xi=xi).fit(get_history(code))
@@ -171,6 +196,19 @@ def get_cup_backtest() -> tuple[pd.DataFrame, pd.DataFrame]:
     cups = schedule.cup_results([y - 3, y - 2, y - 1, y])
     start = pd.Timestamp(year=y - 1, month=7, day=1)
     preds = cup_backtest.walk_forward_cups(histories, cups, start, ridge=12.0, league_ridge=5.0, xi=DEFAULT_XI)
+    prior = cups[cups["date"] < start].rename(columns={"cup": "comp"})
+    return preds, prior
+
+
+@st.cache_data(ttl=24 * 3600, show_spinner="Backtest de las copas del país (reajusta el modelo cada 4 semanas)...")
+def get_domestic_backtest(country: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Igual que get_cup_backtest, pero con el modelo de un país y sus copas nacionales."""
+    y = current_season_start()
+    cups = domestic.country_cup_results(country, [y - 3, y - 2, y - 1, y])
+    start = pd.Timestamp(year=y - 1, month=7, day=1)
+    preds = cup_backtest.walk_forward_cups(_country_histories(country), cups, start,
+                                           cup_comps=domestic.country_cups(country),
+                                           post_fit=domestic.apply_fallback, xi=DEFAULT_XI, **domestic.MODEL_KW)
     prior = cups[cups["date"] < start].rename(columns={"cup": "comp"})
     return preds, prior
 
@@ -316,15 +354,23 @@ def get_fixtures(codes: tuple[str, ...], days: int, xi: float) -> pd.DataFrame:
             europe_tl = get_europe_model(xi)[0].team_league
         except Exception:  # noqa: BLE001 - sin modelo europeo igual listamos el resto de partidos
             europe_tl = None
-    fx = upcoming.assemble([c for c in codes if LEAGUES[c].source != "api"], now, until, fd, team_lists, europe_tl)
+    domestic_tl = {}
+    for c in codes:
+        if LEAGUES[c].source == "dcup":
+            try:
+                domestic_tl[c] = get_domestic_model(LEAGUES[c].country, DEFAULT_XI)[0].team_league
+            except Exception:  # noqa: BLE001 - sin modelo igual listamos los partidos con nombres de ESPN
+                domestic_tl[c] = {}
+    fx = upcoming.assemble([c for c in codes if LEAGUES[c].source != "api"], now, until, fd, team_lists, europe_tl,
+                           domestic_tl=domestic_tl)
 
     # The Odds API: solo en ligas donde faltan cuotas (para cuidar los 500 créditos/mes)
     if odds_api.get_key():
         for c in codes:
-            if c not in odds_api.SPORT_KEYS:
+            if not odds_api.has_sport(c):
                 continue
             league_rows = fx[fx["league"] == c] if not fx.empty else fx
-            no_fd_odds = LEAGUES[c].source in ("cups", "api") or c in ("MEX", "USA")
+            no_fd_odds = LEAGUES[c].source in ("cups", "dcup", "api") or c in ("MEX", "USA")
             missing = (not league_rows.empty) and (~league_rows["has_odds"].astype(bool)).any()
             if not (no_fd_odds or missing):
                 continue
@@ -333,7 +379,7 @@ def get_fixtures(codes: tuple[str, ...], days: int, xi: float) -> pd.DataFrame:
             except Exception as e:  # noqa: BLE001
                 st.session_state["odds_api_error"] = str(e)
                 break
-            fx = upcoming.attach_external_odds(fx, ext, c, now, until, team_lists, europe_tl)
+            fx = upcoming.attach_external_odds(fx, ext, c, now, until, team_lists, europe_tl, domestic_tl)
     if HAS_API:
         client = api_football.ApiFootball.from_env()
         extra = []
@@ -511,6 +557,9 @@ def team_form(c: str, team: str) -> str | None:
         if LEAGUES[c].source == "cups":
             lg = get_europe_model(DEFAULT_XI)[0].team_league.get(team)
             return recent_form(get_history(lg), team) if lg else None
+        if LEAGUES[c].source == "dcup":
+            lg = get_domestic_model(LEAGUES[c].country, DEFAULT_XI)[0].team_league.get(team)
+            return recent_form(get_history(lg), team) if lg else None
         return recent_form(get_history(c), team)
     except Exception:  # noqa: BLE001
         return None
@@ -522,11 +571,12 @@ def pick_reasons(c: str, home: str, away: str, market: str, odds: float, p_model
     if model is None:
         return "Sin modelo para esta competición."
     w = W(c)
-    is_cup = LEAGUES[c].source == "cups"
+    cup = is_cup(c)
     lines = explain_pick(
         model, home, away, market, float(odds), float(p_model), float(p_market),
         w * float(p_model) + (1 - w) * float(p_market), w,
-        is_cup=is_cup, team_league=model.team_league if is_cup else None,
+        is_cup=cup, team_league=model.team_league if cup else None,
+        domestic=LEAGUES[c].source == "dcup",
         league_names={k: v.name for k, v in LEAGUES.items()},
         form={home: team_form(c, home), away: team_form(c, away)},
         backtest_gain=P(c).gain_vs_market,
@@ -904,6 +954,9 @@ else:
     p = P(view)
     if LEAGUES[view].source == "cups":
         note = "Modelo europeo conjunto (21 ligas + copas). Su backtest está en Rendimiento."
+    elif LEAGUES[view].source == "dcup":
+        note = ("Modelo del país: todas sus divisiones con datos + sus copas, en la misma escala. "
+                "Su backtest está en Rendimiento.")
     elif p.status == "tuned":
         note = (f"Automejora: modelo ajustado para esta liga (xi {p.xi:.4f}, ridge {p.ridge:g}), peso del modelo "
                 f"{p.w_model:.0%} frente al mercado. Último ajuste: {p.tuned_at[:10]}.")
@@ -1128,16 +1181,22 @@ with tab_ratings:
                     "a_favor_esp": st.column_config.NumberColumn(f"{which} a favor", format="%.2f"),
                     "en_contra_esp": st.column_config.NumberColumn(f"{which} en contra", format="%.2f"),
                 })
-        if model and LEAGUES[c].source == "cups":
-            st.markdown("**Nivel de cada liga** según el modelo europeo (se aprende de los cruces en copas europeas)")
-            st.dataframe(league_strength(model), hide_index=True, width="stretch", column_config={
+        if model and is_cup(c):
+            if LEAGUES[c].source == "cups":
+                st.markdown("**Nivel de cada liga** según el modelo europeo (se aprende de los cruces en copas europeas)")
+                strength = league_strength(model)
+            else:
+                st.markdown("**Nivel de cada división** del país (se aprende de ascensos, descensos y cruces de copa). "
+                            "Los equipos de divisiones sin datos nunca quedan por encima de la más baja que tenemos.")
+                strength = league_strength(model, other_label="Divisiones sin datos (amateurs, 3ª/4ª...)")
+            st.dataframe(strength, hide_index=True, width="stretch", column_config={
                 "ataque": st.column_config.NumberColumn("Ataque", format="%.2f"),
                 "defensa": st.column_config.NumberColumn("Defensa (neg. = mejor)", format="%.2f"),
                 "fuerza": st.column_config.NumberColumn("Fuerza", format="%.2f"),
                 "goles_a_favor_esp": st.column_config.NumberColumn("Goles a favor esp.", format="%.2f"),
                 "goles_en_contra_esp": st.column_config.NumberColumn("Goles en contra esp.", format="%.2f"),
             })
-            st.markdown("**Equipos** (todas las ligas europeas en la misma escala)")
+            st.markdown("**Equipos** (todas las ligas en la misma escala)")
         if model:
             st.caption(f"Ajustado con {model.n_matches} partidos. Ventaja de local: "
                        f"{math.exp(model.home_adv) - 1:+.0%} goles. "
@@ -1158,10 +1217,11 @@ with tab_ratings:
 # Rendimiento: backtest, automejora y aciertos reales
 # --------------------------------------------------------------------------- #
 def render_cup_backtest(c: str) -> None:
-    """Backtest de una copa europea: modelo contra frecuencia base, cobertura y calibración."""
-    slug = LEAGUES[c].fixture_slug
+    """Backtest de una copa: modelo contra frecuencia base, cobertura y calibración."""
+    domestic_cup = LEAGUES[c].source == "dcup"
+    slug = c if domestic_cup else LEAGUES[c].fixture_slug
     try:
-        preds, prior = get_cup_backtest()
+        preds, prior = get_domestic_backtest(LEAGUES[c].country) if domestic_cup else get_cup_backtest()
     except Exception as e:  # noqa: BLE001
         st.warning(f"No se pudo correr el backtest de copas ({e}).")
         return
@@ -1244,8 +1304,8 @@ with tab_perf:
         else:
             c = view
             p, live = P(c), live_metrics(c)
-            st.subheader("Backtest de la copa" if LEAGUES[c].source == "cups" else "Automejora (backtest del último año)")
-            if LEAGUES[c].source == "cups":
+            st.subheader("Backtest de la copa" if is_cup(c) else "Automejora (backtest del último año)")
+            if is_cup(c):
                 render_cup_backtest(c)
             elif not tuning.tunable(c):
                 st.info("Esta competición no se reajusta automáticamente: no tiene resultados gratis de la temporada actual.")
