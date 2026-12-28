@@ -1,6 +1,7 @@
 """Piezas visuales de la app: colores, estilos y bloques de HTML.
 
-La idea del diseño es una boleta de quiniela: cada partido son tres casillas
+La portada es un campo de noche con el titular al centro; debajo, el fondo es liso
+para que manden los números. La idea de los datos es una boleta de quiniela: cada partido son tres casillas
 1 X 2. Mientras más probable es un resultado, más tinta azul lleva su casilla,
 y el amarillo de marcatextos se reserva para una sola cosa: las selecciones
 con valor según tus filtros. Si algo está en amarillo, es apostable.
@@ -18,10 +19,12 @@ from __future__ import annotations
 import math
 from html import escape
 from pathlib import Path
-from typing import Iterable
+from typing import Callable
 
 import pandas as pd
 
+# El tema de Streamlit solo admite una fuente por URL; la serif de la portada se carga aparte
+SERIF_URL = "https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,300..600&display=swap"
 CSS_FILE = Path(__file__).with_name("ui.css")
 
 # Colores que el tema de Streamlit no cubre. Cada modo tiene los suyos (el
@@ -61,7 +64,7 @@ def styles(mode: str | None) -> str:
     """Hoja de estilos completa: variables del modo (claro u oscuro) + ui.css."""
     tokens = TOKENS["dark" if mode == "dark" else "light"]
     root = "".join(f"--fp-{k}:{v};" for k, v in tokens.items())
-    return f"<style>:root{{{root}}}\n{CSS_FILE.read_text(encoding='utf-8')}</style>"
+    return f"<style>@import url('{SERIF_URL}');\n:root{{{root}}}\n{CSS_FILE.read_text(encoding='utf-8')}</style>"
 
 
 def brand() -> str:
@@ -69,10 +72,40 @@ def brand() -> str:
             '<span>Fut picks</span></div>')
 
 
-def tally(items: Iterable[tuple[object, str]]) -> str:
-    """Renglón de conteos: '79 partidos  79 con cuota  6 picks con valor'."""
-    return ('<div class="fp-tally">'
-            + "".join(f"<span><b>{esc(n)}</b> {esc(label)}</span>" for n, label in items) + "</div>")
+def current_section(which) -> str:
+    """Marca en la barra superior la sección que se está viendo."""
+    return f"<style>.st-key-nav_{esc(which)} button {{ box-shadow: inset 0 -3px 0 var(--fp-marca) !important; }}</style>"
+
+
+def headline(kicker: str, title: str, detail: str, extra: str = "") -> str:
+    """Titular de la portada: una línea en serif, el título grande y un detalle."""
+    return (f'<div class="fp-hero">{extra}<p class="fp-kicker">{esc(kicker)}</p><h1>{esc(title)}</h1>'
+            f'<p class="fp-detail">{esc(detail)}</p></div>')
+
+
+def floating_picks(summary: pd.DataFrame, value: pd.DataFrame, namer: Callable, tz: str) -> str:
+    """Hasta tres picks flotando a los lados del titular, del partido con más EV al de menos.
+
+    Solo se ven en pantallas anchas y repiten lo que ya está en la pestaña Picks,
+    por eso los lectores de pantalla los ignoran.
+    """
+    if value.empty or summary.empty:
+        return ""
+    rows = {match_id(r): r for _, r in summary.iterrows()}
+    out, seen = [], set()
+    for _, v in value.iterrows():
+        k = match_id(v)
+        if k in seen or k not in rows:
+            continue
+        seen.add(k)
+        r, t = rows[k], v["date"].tz_localize("UTC").tz_convert(tz)
+        boxes = "".join(cell(m, r[f"p_{m}"], v["market"] == m) for m in ("1", "X", "2"))
+        out.append(f'<div class="fp-float"><p>{DAYS[t.weekday()]} {t:%H:%M}</p>'
+                   f'<b>{esc(r["home"])}<br>{esc(r["away"])}</b><div class="fp-cells">{boxes}</div>'
+                   f'<p><mark>{esc(namer(v["market"], r["home"], r["away"]))}</mark> a {v["odds"]:.2f}</p></div>')
+        if len(out) == 3:
+            break
+    return f'<div class="fp-floats" aria-hidden="true">{"".join(out)}</div>'
 
 
 # --------------------------------------------------------------------------- #

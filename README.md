@@ -35,17 +35,17 @@ celular. Pasos (una sola vez):
 4. La primera carga tarda 2-5 minutos (instala dependencias, baja el histórico y
    ajusta los modelos). Después es rápida.
 5. En el celular abre la URL y usa "Agregar a pantalla de inicio" para tenerla
-   como app. La barra lateral (ligas, secciones, filtros) se abre con la flecha
-   de arriba a la izquierda.
+   como app. Las secciones están en la barra de arriba (en el
+   celular se desliza de lado) y las ligas y filtros en "Ajustes".
 
 Cómo se actualizan los datos:
 - Partidos y cuotas se renuevan solos cada 30 minutos (calendario de
   fixturedownload, cuotas de football-data y The Odds API).
-- El botón "Actualizar partidos y cuotas" (arriba en la página) los baja de
+- El botón "Actualizar cuotas" (en la portada) los baja de
   nuevo al momento. Las cuotas de The Odds API solo se piden otra vez si tienen
   más de 1 hora, para no gastar los 500 créditos del mes.
 - Resultados y modelos se renuevan solos cada 6 horas; "Datos > Actualizar
-  resultados y modelos" en la barra lateral lo fuerza.
+  resultados y modelos" en Ajustes lo fuerza.
 - Cada vez que subes cambios a GitHub (`git push`), la app en la nube se
   actualiza sola.
 
