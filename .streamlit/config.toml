@@ -14,13 +14,13 @@ toolbarMode = "minimal"
 # sistema. Los colores propios de las casillas, el marcatextos, etc. están en
 # futpicks/ui.py (TOKENS): si cambias un color aquí, revisa también allá.
 [theme]
-font = "Archivo:https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap"
+font = "Hanken Grotesk:https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300..800&display=swap"
 baseRadius = "6px"
 showWidgetBorder = true
 headingFontSizes = ["2.75rem", "1.9rem", "1.5rem", "1.25rem", "1.1rem", "1rem"]
-headingFontWeights = [800, 750, 750, 700, 700, 700]
+headingFontWeights = [400, 450, 450, 500, 600, 600]
 metricValueFontSize = "1.9rem"
-metricValueFontWeight = 700
+metricValueFontWeight = 450
 
 [theme.light]
 primaryColor = "#2340D9"
@@ -32,10 +32,6 @@ chartCategoricalColors = ["#2340D9", "#E0562B"]
 dataframeBorderColor = "#DFE4F0"
 dataframeHeaderBackgroundColor = "#EFF2F9"
 
-[theme.light.sidebar]
-backgroundColor = "#EFF2F9"
-secondaryBackgroundColor = "#FFFFFF"
-
 [theme.dark]
 primaryColor = "#8DA2FF"
 backgroundColor = "#101833"
@@ -46,6 +42,3 @@ chartCategoricalColors = ["#8DA2FF", "#E76624"]
 dataframeBorderColor = "#2A3661"
 dataframeHeaderBackgroundColor = "#1A2549"
 
-[theme.dark.sidebar]
-backgroundColor = "#0B1128"
-secondaryBackgroundColor = "#1A2549"

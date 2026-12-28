@@ -8,7 +8,7 @@ backtests) va dentro de funciones con @st.cache_data / @st.cache_resource:
 la primera vez se calcula y las siguientes se reutiliza.
 
 Organización de la pantalla:
-- Barra lateral: qué ligas sigues y, debajo, la competición que estás viendo
+- Portada: barra superior con las secciones, tus ajustes y la competición que estás viendo
   ("Todas" o una en concreto). Todo lo demás se filtra por esa competición.
 - Pestañas: Picks, Analizar partido, Ratings, Rendimiento (backtest, automejora
   y aciertos reales) y Cómo funciona.
@@ -444,24 +444,26 @@ def refresh_upcoming(history: bool = False) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Barra lateral: navegación arriba, ajustes plegados abajo
+# Portada: barra superior (marca, secciones y ajustes) y, debajo, el titular
 # --------------------------------------------------------------------------- #
-st.sidebar.html(ui.brand())
+hero = st.container(key="hero")
+topbar = hero.container(key="topbar", horizontal=True, vertical_alignment="center")
+topbar.html(ui.brand(), width="content")
 available = [c for c, lg in LEAGUES.items() if lg.source != "api" or HAS_API or odds_api.get_key()]
-# Los ajustes se dibujan al final de la barra, pero hay que leer "Ligas que sigues"
-# antes de armar la navegación. st.sidebar.container() reserva el hueco de arriba.
-nav = st.sidebar.container()
-st.sidebar.divider()
-with st.sidebar.expander("Ligas que sigues"):
+# Los ajustes van a la derecha, pero hay que leer "Ligas que sigues" antes de armar
+# las secciones: este contenedor les reserva su lugar en medio.
+nav = topbar.container(key="nav", horizontal=True, wrap=False, vertical_alignment="center", gap="small")
+settings = topbar.popover("Ajustes", key="settings")
+with settings.expander("Ligas que sigues"):
     codes = st.multiselect(
         "Ligas", available, default=[c for c in available if LEAGUES[c].default],
         format_func=lambda c: LEAGUES[c].name, label_visibility="collapsed",
     )
-with st.sidebar.expander("Filtros de picks"):
+with settings.expander("Filtros de picks"):
     days_ahead = st.slider("Próximos días", 1, 7, 4, help="Solo muestra partidos desde hoy hasta dentro de N días.")
     min_ev = st.slider("EV mínimo", 0.0, 0.20, 0.03, 0.01, format="%.2f")
     odds_range = st.slider("Rango de cuotas", 1.1, 10.0, (1.4, 5.0), 0.1)
-with st.sidebar.expander("Modelo"):
+with settings.expander("Modelo"):
     auto_w = st.toggle(
         "Peso del modelo automático", value=True,
         help="Cada liga usa el peso modelo/mercado que mejor pronosticó en su backtest del último año "
@@ -473,27 +475,41 @@ with st.sidebar.expander("Modelo"):
     manual_xi = st.number_input("Decaimiento temporal (xi)", 0.0, 0.01, DEFAULT_XI, 0.0001, format="%.4f",
                                 disabled=auto_params,
                                 help="Más alto = el modelo olvida más rápido los partidos viejos.")
-with st.sidebar.expander("Datos"):
+with settings.expander("Datos"):
     st.caption("Los resultados y modelos se renuevan solos cada 6 horas. Si acaba de terminar una jornada "
                "y no quieres esperar, actualiza todo aquí (tarda 1-3 minutos).")
     st.button("Actualizar resultados y modelos", on_click=refresh_upcoming, kwargs={"history": True},
               width="stretch")
 if odds_api.get_key():
     left = odds_api.credits_left()
-    st.sidebar.caption("Cuotas extra: The Odds API" + (f" ({left} créditos restantes este mes)" if left is not None else ""))
+    settings.caption("Cuotas extra: The Odds API" + (f" ({left} créditos restantes este mes)" if left is not None else ""))
 if st.session_state.get("odds_api_error"):
-    st.sidebar.warning(st.session_state["odds_api_error"])
+    settings.warning(st.session_state["odds_api_error"])
 
-# Navegación en dos niveles: primero el grupo, luego la competición dentro del grupo
+
+def go_to(key: str) -> None:
+    """Abre la competición elegida en el menú de una sección."""
+    st.session_state["view"] = st.session_state[key]
+
+
+def go_home() -> None:
+    st.session_state["view"] = "ALL"
+
+
+# Cada sección es un menú con sus competiciones. "view" recuerda cuál estás viendo;
+# si dejas de seguir esa liga, se vuelve a Inicio.
 groups_here = [g for g in GROUPS if any(group_of(c) == g for c in codes)]
+view = st.session_state.get("view", "ALL")
+if view not in codes:
+    view = "ALL"
 with nav:
-    group = st.pills("Sección", ["Inicio", *groups_here], default="Inicio", key="group") or "Inicio"
-    if group == "Inicio":
-        view = "ALL"
-    else:
-        in_group = [c for c in codes if group_of(c) == group]
-        in_group.sort(key=lambda c: GROUPS.get(group, []).index(c) if c in GROUPS.get(group, []) else 99)
-        view = st.radio("Competición", in_group, key=f"view_{group}", format_func=lambda c: LEAGUES[c].name)
+    st.button("Inicio", type="tertiary", on_click=go_home, key="nav_home")
+    for n, g in enumerate(groups_here):
+        in_group = sorted((c for c in codes if group_of(c) == g),
+                          key=lambda c: GROUPS[g].index(c) if c in GROUPS[g] else 99)
+        st.menu_button(g, in_group, type="tertiary", key=f"nav_{n}", on_click=go_to, args=(f"nav_{n}",),
+                       format_func=lambda c: LEAGUES[c].name)
+st.html(ui.current_section("home" if view == "ALL" else groups_here.index(group_of(view))))
 view_codes = codes if view == "ALL" else [view]
 
 
@@ -658,7 +674,7 @@ def render_summary(c, home, away, lam, mu, probs, ht, odds_row):
 
     w_model = W(c)
     mkt = market_probs_from_row(odds_row) if odds_row is not None else {}
-    # Mismo criterio que la pestaña Picks: EV mínimo y rango de cuotas de la barra lateral
+    # Mismo criterio que la pestaña Picks: EV mínimo y rango de cuotas de Ajustes
     with_value = {
         sel for sel, (odds, p_mkt) in mkt.items()
         if expected_value(w_model * probs[sel] + (1 - w_model) * p_mkt, odds) >= min_ev
@@ -965,15 +981,11 @@ all_fx = current_fixtures()
 upcoming_fx = all_fx[all_fx["league"].isin(view_codes)].reset_index(drop=True) if not all_fx.empty else all_fx
 
 if not codes:
-    st.title("Fut picks")
-    st.info("Abre 'Ligas que sigues' en la barra lateral y elige al menos una liga.")
+    hero.html(ui.headline("Fut picks", "Elige qué ligas seguir", "Abre Ajustes, arriba, y agrega al menos una."))
     st.stop()
 
-if view == "ALL":
-    title = "Inicio"
-    note = "Todas las competiciones que sigues. Para ver una sola, elige su sección en la barra lateral."
-else:
-    title = LEAGUES[view].name
+note = ""
+if view != "ALL":
     p = P(view)
     if LEAGUES[view].source == "cups":
         note = "Modelo europeo conjunto (21 ligas + copas). Su backtest está en Rendimiento."
@@ -990,13 +1002,6 @@ else:
 
 fetched = all_fx.attrs.get("fetched_at") if hasattr(all_fx, "attrs") else None
 fetched_txt = (pd.Timestamp(fetched).tz_convert(DISPLAY_TZ).strftime("%d/%m %H:%M") if fetched else "sin datos")
-r1, r2 = st.columns([3, 1], vertical_alignment="bottom")
-with r1:
-    st.title(title, anchor=False)
-    st.caption(f"{note} Partidos y cuotas del {fetched_txt} (hora de CDMX); se renuevan cada 30 minutos.")
-r2.button("Actualizar cuotas", icon=":material/refresh:", on_click=refresh_upcoming, width="stretch",
-          help="Vuelve a bajar el calendario y las cuotas ahora mismo. Las cuotas de The Odds API solo se "
-               "piden de nuevo si tienen más de 1 hora, para no gastar créditos.")
 if st.session_state.get("refresh_msg"):
     st.toast(st.session_state.pop("refresh_msg"))
 
@@ -1010,10 +1015,24 @@ value = filter_value(sels, min_ev, *odds_range)
 remember(summary, sels, value)
 
 n_odds = int(fixtures["has_odds"].sum()) if not fixtures.empty else 0
-counts = [(len(fixtures), "partidos en 24 horas" if days_ahead == 1 else f"partidos en {days_ahead} días"),
-          (n_odds, "con cuota"), (len(value), "pick con valor" if len(value) == 1 else "picks con valor")]
-counts.append((len(codes), "competiciones") if view == "ALL" else (f"{W(view):.0%}", "peso del modelo frente a la cuota"))
-st.html(ui.tally(counts))
+span = "las próximas 24 horas" if days_ahead == 1 else f"los próximos {days_ahead} días"
+if view == "ALL":
+    kicker = "Análisis de fútbol, partido por partido"
+    title = (f"{len(value)} {'pick' if len(value) == 1 else 'picks'} con valor en {span}" if len(value)
+             else f"Sin picks con valor en {span}")
+    detail = f"{len(fixtures)} partidos de {len(codes)} competiciones, {n_odds} con cuota."
+else:
+    kicker, title = group_of(view), LEAGUES[view].name
+    detail = (f"{len(fixtures)} partidos en {span}, {n_odds} con cuota y {len(value)} con valor." if len(fixtures)
+              else f"Sin partidos en {span}.")
+with hero:
+    st.html(ui.headline(kicker, title, detail, ui.floating_picks(summary, value, nice, DISPLAY_TZ)))
+    st.button("Actualizar cuotas", key="refresh", on_click=refresh_upcoming,
+              help="Vuelve a bajar el calendario y las cuotas ahora mismo. Las cuotas de The Odds API solo se "
+                   "piden de nuevo si tienen más de 1 hora, para no gastar créditos.")
+    st.html(f'<p class="fp-updated">Datos del {fetched_txt}, hora de CDMX</p>')
+if note:
+    st.caption(note)
 
 tab_picks, tab_games, tab_match, tab_ratings, tab_perf, tab_help = st.tabs(
     ["Picks", "Partidos", "Analizar", "Equipos", "Rendimiento", "Cómo funciona"]
@@ -1071,12 +1090,12 @@ with tab_picks:
                                           key="picks_view", label_visibility="collapsed", width="stretch") or "Tarjetas"
         show_picks = picks_table if picks_view == "Tabla" else picks_cards
     if fixtures.empty:
-        st.info(f"No hay partidos en los próximos {days_ahead} días. Sube 'Próximos días' en 'Filtros de picks'.")
+        st.info(f"No hay partidos en los próximos {days_ahead} días. Sube 'Próximos días' en Ajustes, 'Filtros de picks'.")
     elif value.empty:
         st.info("Ninguna selección pasa tus filtros. No apostar también es una opción. Si quieres ver más, baja el "
-                "'EV mínimo' en 'Filtros de picks'.")
+                "'EV mínimo' en Ajustes, 'Filtros de picks'.")
     elif view == "ALL":
-        # Agrupados por sección, en el mismo orden que la barra lateral
+        # Agrupados por sección, en el mismo orden que el menú
         for g in groups_here:
             vg = value[value["league"].map(group_of) == g]
             if not vg.empty:

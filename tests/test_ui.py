@@ -81,3 +81,20 @@ def test_ayuda_no_pierde_parrafos():
     assert basics.startswith("**1. Datos.**") and "Medio tiempo" in dict(topics)
     n = len([p for p in md.split("\n\n") if p.strip() and not p.startswith("## ")])
     assert len(basics.split("\n\n")) + len(topics) == n
+
+
+def _name(market, home, away):
+    return f"{market}: {home} - {away}"
+
+
+def test_picks_flotantes_uno_por_partido_y_maximo_tres():
+    s = pd.concat([_summary(home=f"Local {i}") for i in range(5)], ignore_index=True)
+    v = pd.concat([_value("2").assign(home=f"Local {i}", odds=4.2, date=pd.Timestamp("2026-12-31 14:00"))
+                   for i in (0, 0, 1, 2, 3)], ignore_index=True)
+    html = ui.floating_picks(s, v, _name, "America/Mexico_City")
+    assert html.count('class="fp-float"') == 3 and html.count("<b>Local 0<br>") == 1
+    assert ui.floating_picks(s, pd.DataFrame(), _name, "America/Mexico_City") == ""
+
+
+def test_titular_escapa_el_texto():
+    assert "<script>" not in ui.headline("<script>", "<script>", "<script>")
