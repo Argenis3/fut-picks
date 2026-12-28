@@ -16,6 +16,7 @@ Organización de la pantalla:
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import re
@@ -26,7 +27,7 @@ import streamlit as st
 from futpicks import api_football, cup_backtest, espn, odds_api, tracker, tuning
 from futpicks.explain import explain_pick, recent_form
 from futpicks.backtest import evaluate, walk_forward
-from futpicks import domestic, schedule, upcoming
+from futpicks import domestic, schedule, ui, upcoming
 from futpicks.config import CUP_CODES, DEFAULT_XI, DISPLAY_TZ, GROUPS, LEAGUES, group_of, is_cup
 from futpicks.counts import CountModel, count_markets
 from futpicks.data import current_season_start, forget_downloads, load_fixtures, load_league, played
@@ -38,7 +39,7 @@ from futpicks.model import DixonColes
 from futpicks.picks import analyze_fixtures, filter_value, market_probs_from_row, moneyline_verdict
 from futpicks.value import expected_value, fair_odds, kelly
 
-st.set_page_config(page_title="Fut picks", layout="wide")
+st.set_page_config(page_title="Fut picks", page_icon=":material/sports_soccer:", layout="wide")
 
 
 def _secrets_to_env() -> None:
@@ -59,19 +60,10 @@ def _secrets_to_env() -> None:
 
 _secrets_to_env()
 
-# Ajustes para pantallas de celular: menos margen, tablas y métricas más compactas.
-# Streamlit ya apila las columnas en pantallas angostas; esto solo aprovecha mejor el espacio.
-st.markdown("""
-<style>
-@media (max-width: 640px) {
-  .block-container {padding: 2.6rem 0.6rem 2rem 0.6rem !important;}
-  h1 {font-size: 1.5rem !important;}
-  [data-testid="stMetricValue"] {font-size: 1.3rem !important;}
-  [data-testid="stTabs"] button p {font-size: 0.85rem !important;}
-  [data-testid="stTabs"] [role="tablist"] {gap: 0.6rem !important; overflow-x: auto;}
-}
-</style>
-""", unsafe_allow_html=True)
+# Tema: los colores base están en .streamlit/config.toml y el resto en futpicks/ui.py y ui.css.
+# st.context.theme dice si el navegador está en claro u oscuro.
+st.html(ui.styles(st.context.theme.type))
+match_list = ui.register_match_list()
 
 HAS_API = api_football.has_key()
 
@@ -211,6 +203,25 @@ def get_domestic_backtest(country: str) -> tuple[pd.DataFrame, pd.DataFrame]:
                                            post_fit=domestic.apply_fallback, xi=DEFAULT_XI, **domestic.MODEL_KW)
     prior = cups[cups["date"] < start].rename(columns={"cup": "comp"})
     return preds, prior
+
+
+def show_table(df: pd.DataFrame, column_config: dict | None = None, **kw):
+    """st.dataframe con porcentajes legibles.
+
+    El formato "percent" de Streamlit muestra dos decimales (50.55%), una
+    precisión que el modelo no tiene. Aquí se redondea antes: enteros para
+    probabilidades y un decimal para EV, stake, ROI y CLV, que son números chicos.
+    """
+    # Columnas sin nombre propio: "equipo" -> "Equipo", "a_favor" -> "A favor"
+    names = {c: str(c).replace("_", " ").capitalize() for c in df.columns if str(c).islower()}
+    column_config = names | (column_config or {})
+    df = df.copy()
+    for name, cfg in column_config.items():
+        fmt = cfg.get("type_config", {}).get("format") if isinstance(cfg, dict) else None
+        if fmt == "percent" and name in df.columns:
+            small = str(name).lower().startswith(("ev", "stake", "roi", "clv"))
+            df[name] = pd.to_numeric(df[name], errors="coerce").round(3 if small else 2)
+    return st.dataframe(df, hide_index=True, width="stretch", column_config=column_config, **kw)
 
 
 PLAYER_COLS = {
@@ -435,7 +446,7 @@ def refresh_upcoming(history: bool = False) -> None:
 # --------------------------------------------------------------------------- #
 # Barra lateral: navegación arriba, ajustes plegados abajo
 # --------------------------------------------------------------------------- #
-st.sidebar.title("Fut picks")
+st.sidebar.html(ui.brand())
 available = [c for c, lg in LEAGUES.items() if lg.source != "api" or HAS_API or odds_api.get_key()]
 # Los ajustes se dibujan al final de la barra, pero hay que leer "Ligas que sigues"
 # antes de armar la navegación. st.sidebar.container() reserva el hueco de arriba.
@@ -602,6 +613,7 @@ def market_editor(probs: dict[str, float], key: str):
     """Tabla de mercados con prob., cuota justa y una columna para escribir tu cuota y ver el EV."""
     mk = pd.DataFrame({"mercado": list(probs), "prob": list(probs.values())})
     mk["cuota_justa"] = mk["prob"].map(fair_odds)
+    mk["prob"] = mk["prob"].round(3)  # solo para mostrar: el EV usa la probabilidad exacta
     mk["tu_cuota"] = None
     edited = st.data_editor(
         mk, hide_index=True, width="stretch", disabled=["mercado", "prob", "cuota_justa"],
@@ -613,8 +625,9 @@ def market_editor(probs: dict[str, float], key: str):
         }, key=key,
     )
     for _, r in edited.dropna(subset=["tu_cuota"]).iterrows():
-        ev = expected_value(r["prob"], r["tu_cuota"])
-        st.write(f"{r['mercado']} @ {r['tu_cuota']:.2f}: EV {ev:+.1%}, stake 1/4 Kelly {kelly(r['prob'], r['tu_cuota']):.1%}")
+        p = probs[r["mercado"]]
+        ev = expected_value(p, r["tu_cuota"])
+        st.write(f"{r['mercado']} @ {r['tu_cuota']:.2f}: EV {ev:+.1%}, stake 1/4 Kelly {kelly(p, r['tu_cuota']):.1%}")
 
 
 # Mercados que se revisan para "lo más probable" (los que la gente más juega)
@@ -639,57 +652,42 @@ def nice(mk: str, home: str, away: str) -> str:
 
 
 def render_summary(c, home, away, lam, mu, probs, ht, odds_row):
-    lg = LEAGUES[c].name if c in LEAGUES else c
-    when = ""
+    where = LEAGUES[c].name if c in LEAGUES else c
     if odds_row is not None and pd.notna(odds_row.get("date")):
-        when = " · " + local_label(pd.Series([odds_row["date"]])).iloc[0]
-    st.markdown(f"### {home} vs {away}")
-    st.caption(lg + when)
+        where += ", " + local_label(pd.Series([odds_row["date"]])).iloc[0]
 
     w_model = W(c)
     mkt = market_probs_from_row(odds_row) if odds_row is not None else {}
-    cols = st.columns(3)
-    for col, sel, label in zip(cols, ("1", "X", "2"), (f"Gana {home}", "Empate", f"Gana {away}")):
-        p = probs[sel]
-        extra = f"Cuota justa {fair_odds(p):.2f}"
-        if sel in mkt:
-            extra += f" · mercado {mkt[sel][0]:.2f}"
-        col.metric(label, f"{p:.0%}")
-        col.caption(extra)
+    # Mismo criterio que la pestaña Picks: EV mínimo y rango de cuotas de la barra lateral
+    with_value = {
+        sel for sel, (odds, p_mkt) in mkt.items()
+        if expected_value(w_model * probs[sel] + (1 - w_model) * p_mkt, odds) >= min_ev
+        and odds_range[0] <= odds <= odds_range[1]
+    }
+    more = [("Más de 2.5 goles", probs["Over 2.5"]), ("Ambos anotan", probs["BTTS Sí"]),
+            ("Gol en el 1er tiempo", ht["Primer tiempo"]["1T Over 0.5"])]
+    st.html(ui.scoreboard(home, away, where, lam, mu, probs, mkt, with_value, more))
 
     # ¿Conviene el ML (ganador a 90 minutos) de cada equipo?
-    st.markdown("**¿Conviene apostar al ML (ganador) de cada equipo?**")
+    st.markdown("#### ¿Conviene apostar al ganador (ML)?")
     gain = P(c).gain_vs_market
     ml_cols = st.columns(2)
     for col, sel, team in zip(ml_cols, ("1", "2"), (home, away)):
         odds, p_mkt = mkt[sel] if sel in mkt else (None, None)
         v = moneyline_verdict(probs[sel], p_mkt, odds, w_model, min_ev, *odds_range,
                               model_adds=None if gain is None else gain > 0.0005)
-        box = {"si": col.success, "marginal": col.warning, "no": col.error, "sin_cuota": col.info}[v["estado"]]
-        box(f"**{team}**: {v['texto']}")
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Goles esperados", f"{lam:.1f} - {mu:.1f}")
-    c2.metric("Más de 2.5 goles", f"{probs['Over 2.5']:.0%}")
-    c3.metric("Ambos anotan", f"{probs['BTTS Sí']:.0%}")
-    c4.metric("Gol en el 1er tiempo", f"{ht['Primer tiempo']['1T Over 0.5']:.0%}")
+        col.html(ui.verdict(team, v["estado"], v["texto"]))
 
     left, right = st.columns(2)
     with left:
-        st.markdown("**Lo más probable**")
+        st.markdown("#### Lo más probable")
         cand = {k: probs[k] for k in HIGHLIGHT if k in probs}
         cand["1T Over 0.5"] = ht["Primer tiempo"]["1T Over 0.5"]
         top = sorted(((k, v) for k, v in cand.items() if 0.55 <= v <= 0.93), key=lambda kv: -kv[1])[:6]
-        st.dataframe(pd.DataFrame({
-            "Selección": [nice(k, home, away) for k, _ in top],
-            "Prob.": [v for _, v in top],
-            "Cuota justa": [fair_odds(v) for _, v in top],
-        }), hide_index=True, width="stretch", column_config={
-            "Prob.": st.column_config.NumberColumn(format="percent"),
-            "Cuota justa": st.column_config.NumberColumn(format="%.2f",
-                                                         help="Si tu casa paga más que esto, hay valor según el modelo"),
-        })
+        st.html(ui.likely([(nice(k, home, away), v) for k, v in top]))
+        st.caption("Si tu casa paga más que la cuota justa, hay valor según el modelo.")
     with right:
-        st.markdown("**Contra el mercado**")
+        st.markdown("#### Contra el mercado")
         if not mkt:
             st.write("Este partido aún no tiene cuotas publicadas. Usa la columna 'Cuota justa': "
                      "si tu casa paga más, el modelo ve valor.")
@@ -700,21 +698,23 @@ def render_summary(c, home, away, lam, mu, probs, ht, odds_row):
                 rows.append({"Selección": nice(sel, home, away), "Cuota": odds, "Modelo": probs[sel],
                              "Mercado": p_mkt, "EV": expected_value(p, odds)})
             df = pd.DataFrame(rows).sort_values("EV", ascending=False)
-            st.dataframe(df, hide_index=True, width="stretch", column_config={
+            show_table(df, column_config={
                 "Cuota": st.column_config.NumberColumn(format="%.2f"),
                 "Modelo": st.column_config.NumberColumn(format="percent"),
                 "Mercado": st.column_config.NumberColumn(format="percent", help="Probabilidad de la cuota sin margen"),
                 "EV": st.column_config.NumberColumn(format="percent",
                                                     help=f"Con {w_model:.0%} modelo y {1 - w_model:.0%} mercado"),
             })
-            best = df.iloc[0]
-            if best["EV"] >= min_ev:
-                st.success(f"Mejor opción según la estrategia: {best['Selección']} @ {best['Cuota']:.2f} (EV {best['EV']:+.1%})")
+            good = df[df["Selección"].isin([nice(k, home, away) for k in with_value])]
+            if not good.empty:
+                best = good.iloc[0]
                 sel = next(k for k in mkt if nice(k, home, away) == best["Selección"])
+                st.html(ui.verdict(f"Mejor opción: {best['Selección']}", "si",
+                                   f"Cuota {best['Cuota']:.2f}, EV {best['EV']:+.1%}."))
                 with st.expander("Por qué este pick"):
                     st.markdown(pick_reasons(c, home, away, sel, best["Cuota"], probs[sel], mkt[sel][1]))
             else:
-                st.write("Ninguna selección pasa tu EV mínimo: el mercado y el modelo están de acuerdo.")
+                st.caption("Ninguna selección pasa tus filtros de EV mínimo y rango de cuotas.")
 
 
 def render_match(c: str, home: str, away: str, prefix: str, odds_row: pd.Series | None = None):
@@ -750,21 +750,13 @@ def render_match(c: str, home: str, away: str, prefix: str, odds_row: pd.Series 
         left, right = st.columns([2, 3])
         with left:
             st.markdown("**Marcadores más probables**")
-            st.dataframe(pd.DataFrame(top_scores(m, 10), columns=["marcador", "prob"]).assign(
-                cuota_justa=lambda d: 1 / d["prob"]), hide_index=True,
+            show_table(
+                pd.DataFrame(top_scores(m, 10), columns=["marcador", "prob"]).assign(cuota_justa=lambda d: 1 / d["prob"]),
                 column_config={"prob": st.column_config.NumberColumn("Prob.", format="percent"),
                                "cuota_justa": st.column_config.NumberColumn("Cuota justa", format="%.2f")})
         with right:
-            st.markdown("**Matriz de marcadores** (filas: goles local, columnas: goles visitante)")
-            grid = pd.DataFrame(m[:6, :6])
-            peak = grid.to_numpy().max()
-
-            def shade(v):
-                # Escala secuencial de un solo tono: más oscuro = más probable.
-                a = 0.85 * v / peak
-                return f"background-color: rgba(37, 99, 235, {a:.2f}); color: {'white' if a > 0.5 else 'inherit'}"
-
-            st.dataframe(grid.style.format("{:.1%}").map(shade))
+            st.markdown("**Matriz de marcadores**")
+            st.html(ui.score_grid(m, home, away))
 
     for stat, label in (("corners", "Córners"), ("cards", "Tarjetas")):
         with tabs[label]:
@@ -821,8 +813,7 @@ def render_match(c: str, home: str, away: str, prefix: str, odds_row: pd.Series 
                     df, keep, _ = res
                     for team in (home, away):
                         st.markdown(f"**{team}**")
-                        st.dataframe(df[df["equipo"] == team][keep], hide_index=True, width="stretch",
-                                     column_config=PLAYER_COLS)
+                        show_table(df[df["equipo"] == team][keep], column_config=PLAYER_COLS)
                     st.caption(PROP_NOTES[kind] + " No sabe la alineación: revísala antes de apostar (sale ~1 hora "
                                "antes). Si el jugador no es titular, su probabilidad real es mucho menor.")
 
@@ -842,6 +833,7 @@ def current_fixtures() -> pd.DataFrame:
 FX_COLS = ["fecha", "liga", "home", "away", "xg_home", "xg_away", "p_1", "p_X", "p_2", "ml", "p_1X", "p_X2",
            "p_over25", "p_btts", "gol_1t", "corners", "cards", "has_odds"]
 FX_CONFIG = {
+    "fecha": "Fecha", "liga": "Liga",
     "home": "Local", "away": "Visitante",
     "ml": st.column_config.TextColumn("ML con valor", help="¿Conviene apostar al ganador? Equipo, cuota y EV, "
                                       "con tus filtros. 'No' = ninguno de los dos vale a la cuota actual."),
@@ -904,8 +896,8 @@ def enrich(summary: pd.DataFrame) -> pd.DataFrame:
 def fixtures_table(s: pd.DataFrame, fixtures: pd.DataFrame, key: str, show_league: bool):
     """Tabla de partidos; al tocar una fila se abre su análisis completo debajo."""
     cols = [c for c in FX_COLS if show_league or c != "liga"]
-    event = st.dataframe(s[cols].reset_index(drop=True), hide_index=True, width="stretch", on_select="rerun",
-                         selection_mode="single-row", key=key, column_config=FX_CONFIG)
+    event = show_table(s[cols].reset_index(drop=True), on_select="rerun", selection_mode="single-row", key=key,
+                       column_config=FX_CONFIG)
     picked = event.selection.rows if event is not None else []
     if picked:
         r = s.iloc[picked[0]]
@@ -916,6 +908,37 @@ def fixtures_table(s: pd.DataFrame, fixtures: pd.DataFrame, key: str, show_leagu
                            & (fixtures["away"] == r["away"])]
             with st.container(border=True):
                 render_match(r["league"], r["home"], r["away"], key, fxr.iloc[0] if len(fxr) else None)
+
+
+@st.fragment
+def fixtures_list(s: pd.DataFrame, value: pd.DataFrame, fixtures: pd.DataFrame) -> None:
+    """Lista de partidos con casillas 1 X 2; al tocar uno se abre su análisis encima.
+
+    Es un fragmento: al tocar un partido solo se vuelve a correr esta función y
+    no la página entera, así que el análisis abre rápido.
+    """
+    if view == "ALL":
+        sections = [(g, [(c, LEAGUES[c].name) for c in codes if group_of(c) == g]) for g in groups_here]
+    else:
+        sections = [("", [(view, LEAGUES[view].name)])]
+    html = ui.matches_html(s, value, sections, DISPLAY_TZ, titles=view == "ALL")
+    sig = hashlib.md5(html.encode()).hexdigest()
+    picked = match_list(data={"html": html, "sig": sig}, key=f"list_{view}", on_open_change=lambda: None).open
+    if not picked:
+        return
+    rows = s[s.apply(ui.match_id, axis=1) == picked]
+    if rows.empty:
+        return
+    r = rows.iloc[0]
+
+    def body():
+        if pd.isna(r["xg_home"]):
+            st.info("Este partido no tiene modelo (liga sin resultados gratis).")
+            return
+        fxr = fixtures[fixtures.apply(ui.match_id, axis=1) == picked]
+        render_match(r["league"], r["home"], r["away"], "dlg", fxr.iloc[0] if len(fxr) else None)
+
+    st.dialog("Análisis del partido", width="large")(body)()
 
 
 def remember(summary: pd.DataFrame, sels: pd.DataFrame, value: pd.DataFrame) -> None:
@@ -947,10 +970,10 @@ if not codes:
     st.stop()
 
 if view == "ALL":
-    st.title("Inicio")
-    st.caption("Todas las competiciones que sigues. Para ver una sola, elige su sección en la barra lateral.")
+    title = "Inicio"
+    note = "Todas las competiciones que sigues. Para ver una sola, elige su sección en la barra lateral."
 else:
-    st.title(LEAGUES[view].name)
+    title = LEAGUES[view].name
     p = P(view)
     if LEAGUES[view].source == "cups":
         note = "Modelo europeo conjunto (21 ligas + copas). Su backtest está en Rendimiento."
@@ -964,13 +987,14 @@ else:
         note = "Automejora: todavía sin datos suficientes para ajustar esta liga; usa parámetros de fábrica."
     else:
         note = "Sin modelo propio: se muestran las probabilidades del mercado."
-    st.caption(f"{group_of(view)} · {note}")
 
 fetched = all_fx.attrs.get("fetched_at") if hasattr(all_fx, "attrs") else None
 fetched_txt = (pd.Timestamp(fetched).tz_convert(DISPLAY_TZ).strftime("%d/%m %H:%M") if fetched else "sin datos")
-r1, r2 = st.columns([3, 2], vertical_alignment="center")
-r1.caption(f"Partidos y cuotas descargados: {fetched_txt} (hora de CDMX). Se renuevan solos cada 30 minutos.")
-r2.button("Actualizar partidos y cuotas", on_click=refresh_upcoming, width="stretch",
+r1, r2 = st.columns([3, 1], vertical_alignment="bottom")
+with r1:
+    st.title(title, anchor=False)
+    st.caption(f"{note} Partidos y cuotas del {fetched_txt} (hora de CDMX); se renuevan cada 30 minutos.")
+r2.button("Actualizar cuotas", icon=":material/refresh:", on_click=refresh_upcoming, width="stretch",
           help="Vuelve a bajar el calendario y las cuotas ahora mismo. Las cuotas de The Odds API solo se "
                "piden de nuevo si tienen más de 1 hora, para no gastar créditos.")
 if st.session_state.get("refresh_msg"):
@@ -986,20 +1010,17 @@ value = filter_value(sels, min_ev, *odds_range)
 remember(summary, sels, value)
 
 n_odds = int(fixtures["has_odds"].sum()) if not fixtures.empty else 0
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Partidos próximos", len(fixtures), help=f"Próximos {days_ahead} días, horario de Ciudad de México")
-m2.metric("Con cuotas", n_odds)
-m3.metric("Picks con valor", len(value))
-if view == "ALL":
-    m4.metric("Competiciones", len(codes))
-else:
-    m4.metric("Peso del modelo", f"{W(view):.0%}", help="Cuánto pesa el modelo frente a la cuota en esta competición")
+counts = [(len(fixtures), "partidos en 24 horas" if days_ahead == 1 else f"partidos en {days_ahead} días"),
+          (n_odds, "con cuota"), (len(value), "pick con valor" if len(value) == 1 else "picks con valor")]
+counts.append((len(codes), "competiciones") if view == "ALL" else (f"{W(view):.0%}", "peso del modelo frente a la cuota"))
+st.html(ui.tally(counts))
 
 tab_picks, tab_games, tab_match, tab_ratings, tab_perf, tab_help = st.tabs(
     ["Picks", "Partidos", "Analizar", "Equipos", "Rendimiento", "Cómo funciona"]
 )
 
 PICK_CONFIG = {
+    "fecha": "Fecha", "liga": "Liga", "partido": "Partido",
     "market": "Mercado", "odds": st.column_config.NumberColumn("Cuota", format="%.2f"),
     "p_model": st.column_config.NumberColumn("Prob. modelo", format="percent"),
     "p_market": st.column_config.NumberColumn("Prob. mercado", format="percent"),
@@ -1011,7 +1032,7 @@ PICK_CONFIG = {
 
 
 def picks_table(v: pd.DataFrame, show_league: bool, key: str) -> None:
-    """Tabla de picks y, debajo, el razonamiento de cada uno."""
+    """Los picks en una sola tabla, para ordenar o descargar."""
     show = v.assign(
         liga=v["league"].map(lambda c: LEAGUES[c].name if c in LEAGUES else c),
         fecha=local_label(v["date"]),
@@ -1021,21 +1042,52 @@ def picks_table(v: pd.DataFrame, show_league: bool, key: str) -> None:
     cols = ["fecha", "liga", "partido", "market", "odds", "p_model", "p_market", "p_final", "ev", "stake"]
     if not show_league:
         cols.remove("liga")
-    st.dataframe(show[cols], hide_index=True, width="stretch", column_config=PICK_CONFIG, key=key)
-    for _, r in v.head(15).iterrows():
-        label = f"Por qué: {nice(r['market'], r['home'], r['away'])} @ {r['odds']:.2f} ({r['home']} vs {r['away']})"
-        with st.expander(label):
-            st.markdown(pick_reasons(r["league"], r["home"], r["away"], r["market"], r["odds"],
-                                     r["p_model"], r["p_market"]))
+    show_table(show[cols], column_config=PICK_CONFIG, key=key)
+
+
+def picks_cards(v: pd.DataFrame, show_league: bool, key: str) -> None:
+    """Una tarjeta por pick, con su razonamiento plegado dentro."""
+    for i, (_, r) in enumerate(v.iterrows()):
+        where = local_label(pd.Series([r["date"]])).iloc[0]
+        if show_league:
+            where = f"{LEAGUES[r['league']].name if r['league'] in LEAGUES else r['league']}, {where}"
+        with st.container(border=True, key=f"pick_{key}_{i}"):
+            st.html(ui.pick_card(nice(r["market"], r["home"], r["away"]), f"{r['home']} vs {r['away']}", where, r))
+            # Las razones solo se calculan para los primeros: cada una consulta el modelo
+            if i < 15:
+                with st.expander("Por qué este pick"):
+                    st.markdown(pick_reasons(r["league"], r["home"], r["away"], r["market"], r["odds"],
+                                             r["p_model"], r["p_market"]))
 
 
 # --------------------------------------------------------------------------- #
 # Picks: solo lo apostable, con su porqué
 # --------------------------------------------------------------------------- #
 with tab_picks:
-    st.caption("Selecciones donde la probabilidad final supera lo que paga la cuota, con tus filtros de EV y cuotas. "
-               "En los backtests el mercado ganó al modelo en casi todas las ligas: con el peso automático, las ligas "
-               "donde el modelo no aporta casi no generan picks, y es a propósito.")
+    if not value.empty:
+        h1, h2 = st.columns([3, 1], vertical_alignment="center")
+        h1.caption("La probabilidad final supera lo que paga la cuota, según tus filtros de EV y cuotas.")
+        picks_view = h2.segmented_control("Ver picks como", ["Tarjetas", "Tabla"], default="Tarjetas",
+                                          key="picks_view", label_visibility="collapsed", width="stretch") or "Tarjetas"
+        show_picks = picks_table if picks_view == "Tabla" else picks_cards
+    if fixtures.empty:
+        st.info(f"No hay partidos en los próximos {days_ahead} días. Sube 'Próximos días' en 'Filtros de picks'.")
+    elif value.empty:
+        st.info("Ninguna selección pasa tus filtros. No apostar también es una opción. Si quieres ver más, baja el "
+                "'EV mínimo' en 'Filtros de picks'.")
+    elif view == "ALL":
+        # Agrupados por sección, en el mismo orden que la barra lateral
+        for g in groups_here:
+            vg = value[value["league"].map(group_of) == g]
+            if not vg.empty:
+                st.subheader(g, anchor=False)
+                show_picks(vg, show_league=True, key=f"picks_{g}")
+    else:
+        show_picks(value, show_league=False, key=f"picks_{view}")
+    if not value.empty:
+        st.caption("La cuota es la media del mercado. Busca la mejor disponible: a veces es la diferencia entre "
+                   "EV positivo y negativo. En los backtests el mercado ganó al modelo en casi todas las ligas: con el peso "
+                   "automático, las ligas donde el modelo no aporta casi no generan picks, y es a propósito.")
     if view == "ALL" and not fixtures.empty:
         rows = []
         for c in sorted(codes, key=lambda c: list(GROUPS).index(group_of(c))):
@@ -1048,27 +1100,11 @@ with tab_picks:
                 "Picks": int((value["league"] == c).sum()) if not value.empty else 0,
                 "Peso modelo": W(c),
             })
-        with st.expander("Resumen por competición", expanded=True):
-            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={
+        with st.expander("Resumen por competición", expanded=False):
+            show_table(pd.DataFrame(rows), column_config={
                 "Peso modelo": st.column_config.NumberColumn(format="percent",
                                                              help="Cuánto pesa el modelo frente a la cuota"),
             })
-    if fixtures.empty:
-        st.info(f"No hay partidos en los próximos {days_ahead} días. Sube 'Próximos días' en 'Filtros de picks'.")
-    elif value.empty:
-        st.write("Ninguna selección pasa los filtros. Eso también es información: no apostar es una opción.")
-    elif view == "ALL":
-        # Agrupados por sección, en el mismo orden que la barra lateral
-        for g in groups_here:
-            vg = value[value["league"].map(group_of) == g]
-            if not vg.empty:
-                st.subheader(f"{g} ({len(vg)})")
-                picks_table(vg, show_league=True, key=f"picks_{g}")
-    else:
-        picks_table(value, show_league=False, key=f"picks_{view}")
-    if not value.empty:
-        st.caption("La cuota es la media del mercado. Busca la mejor disponible: a veces es la diferencia entre "
-                   "EV positivo y negativo.")
 
     # Props de jugadores de toda la jornada (solo viendo una competición: bajar datos de todas tardaría)
     if view != "ALL" and not summary.empty and prop_kinds(view):
@@ -1084,7 +1120,7 @@ with tab_picks:
             if rows:
                 top = pd.concat(rows).sort_values(sort_key, ascending=False).head(25)
                 show_cols = ["fecha", "equipo", "rival"] + [x for x in keep if x not in ("pos", "grupo", "min_por_partido", "goles", "xg", "penales")]
-                st.dataframe(top[show_cols], hide_index=True, width="stretch", column_config=PLAYER_COLS)
+                show_table(top[show_cols], column_config=PLAYER_COLS)
                 st.caption(PROP_NOTES[kind] + " No hay cuotas gratis de props: compara la probabilidad con lo que paga "
                            "tu casa (cuota justa = 1 / probabilidad).")
 
@@ -1098,18 +1134,17 @@ with tab_games:
                 "Sube 'Próximos días' o usa la pestaña 'Analizar'.")
     else:
         s = enrich(summary)
-        st.caption("Toca un partido para ver su análisis completo justo debajo de la tabla.")
-        if view == "ALL":
-            for g in groups_here:
-                in_g = [c for c in codes if group_of(c) == g and c in set(s["league"])]
-                if not in_g:
-                    continue
-                st.header(g, divider="gray")
-                for c in in_g:
-                    st.subheader(LEAGUES[c].name)
-                    fixtures_table(s[s["league"] == c], fixtures, f"fx_{c}", show_league=False)
+        h1, h2 = st.columns([3, 1], vertical_alignment="center")
+        intro = ('<p class="fp-soft" style="margin:0">Toca un partido para ver su análisis. A la derecha de cada equipo '
+                'van sus goles esperados. <mark>Amarillo</mark> es una selección con valor.</p>')
+        games_view = h2.segmented_control("Ver partidos como", ["Lista", "Tabla"], default="Lista",
+                                          key="games_view", label_visibility="collapsed", width="stretch") or "Lista"
+        if games_view == "Lista":
+            h1.html(intro)
+            fixtures_list(s, value, fixtures)
         else:
-            fixtures_table(s, fixtures, f"fx_{view}", show_league=False)
+            h1.caption("Todas las columnas, incluidos córners y tarjetas. Marca una fila para abrir su análisis debajo.")
+            fixtures_table(s, fixtures, f"fx_{view}", show_league=view == "ALL")
         if "solo_mercado" in summary.columns and summary["solo_mercado"].fillna(False).any():
             st.caption("Los partidos sin goles esperados (por ejemplo Arabia) no tienen modelo porque no hay "
                        "resultados gratis: sus probabilidades son las de la cuota del mercado sin margen.")
@@ -1177,7 +1212,7 @@ with tab_ratings:
                 st.info("Esta liga no trae esa estadística en los datos gratis.")
             else:
                 st.caption(f"Por partido contra un rival promedio. Ajustado con {cmod.n_matches} partidos.")
-                st.dataframe(cmod.ratings(), hide_index=True, width="stretch", column_config={
+                show_table(cmod.ratings(), column_config={
                     "a_favor_esp": st.column_config.NumberColumn(f"{which} a favor", format="%.2f"),
                     "en_contra_esp": st.column_config.NumberColumn(f"{which} en contra", format="%.2f"),
                 })
@@ -1189,7 +1224,7 @@ with tab_ratings:
                 st.markdown("**Nivel de cada división** del país (se aprende de ascensos, descensos y cruces de copa). "
                             "Los equipos de divisiones sin datos nunca quedan por encima de la más baja que tenemos.")
                 strength = league_strength(model, other_label="Divisiones sin datos (amateurs, 3ª/4ª...)")
-            st.dataframe(strength, hide_index=True, width="stretch", column_config={
+            show_table(strength, column_config={
                 "ataque": st.column_config.NumberColumn("Ataque", format="%.2f"),
                 "defensa": st.column_config.NumberColumn("Defensa (neg. = mejor)", format="%.2f"),
                 "fuerza": st.column_config.NumberColumn("Fuerza", format="%.2f"),
@@ -1201,8 +1236,8 @@ with tab_ratings:
             st.caption(f"Ajustado con {model.n_matches} partidos. Ventaja de local: "
                        f"{math.exp(model.home_adv) - 1:+.0%} goles. "
                        f"rho = {model.rho:.3f}")
-            st.dataframe(
-                model.ratings(), hide_index=True, width="stretch",
+            show_table(
+                model.ratings(),
                 column_config={
                     "ataque": st.column_config.NumberColumn("Ataque", format="%.2f"),
                     "defensa": st.column_config.NumberColumn("Defensa (neg. = mejor)", format="%.2f"),
@@ -1245,13 +1280,13 @@ def render_cup_backtest(c: str) -> None:
     )
     if not r["por_cobertura"].empty:
         st.markdown("**Según de dónde vienen los equipos**: el modelo es más fiable cuando conoce la liga de ambos.")
-        st.dataframe(r["por_cobertura"], hide_index=True, width="stretch", column_config={
+        show_table(r["por_cobertura"], column_config={
             "ll_modelo": st.column_config.NumberColumn("LL modelo", format="%.3f"),
             "ll_base": st.column_config.NumberColumn("LL base", format="%.3f"),
             "acierto_favorito": st.column_config.NumberColumn("Acierto favorito", format="percent"),
         })
     st.markdown("**Calibración**: cuando el favorito tenía X% según el modelo, ¿cuántas veces ganó?")
-    st.dataframe(r["calibracion"], hide_index=True, width="stretch", column_config={
+    show_table(r["calibracion"], column_config={
         "predicho": st.column_config.NumberColumn("Predicho", format="percent"),
         "real": st.column_config.NumberColumn("Real", format="percent"),
     })
@@ -1288,7 +1323,7 @@ with tab_perf:
                     "Acierto favorito": live.get("acierto_favorito"),
                     "Picks reales": live.get("picks", 0), "ROI real": live.get("roi"), "CLV real": live.get("clv"),
                 })
-            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={
+            show_table(pd.DataFrame(rows), column_config={
                 "xi": st.column_config.NumberColumn(format="%.4f"),
                 "Peso modelo": st.column_config.NumberColumn(format="percent"),
                 "LL modelo": st.column_config.NumberColumn(format="%.4f", help="Log-loss 1X2, menor es mejor"),
@@ -1371,10 +1406,16 @@ with tab_perf:
                             st.markdown("**Ganancia acumulada (unidades)**")
                             st.line_chart(bets.set_index("date")["profit"].cumsum().rename("ganancia"))
                             st.markdown("**Por mercado**")
-                            st.dataframe(res["by_market"], hide_index=True)
+                            show_table(res["by_market"])
                         st.markdown("**Calibración del modelo**: si predice 40%, ¿pasa ~40% de las veces?")
-                        st.dataframe(res["calibration"].assign(bin=res["calibration"]["bin"].astype(str)), hide_index=True)
+                        show_table(res["calibration"].assign(bin=res["calibration"]["bin"].astype(str)))
 
 # --------------------------------------------------------------------------- #
-with tab_help:
-    st.markdown(open("docs/como_funciona.md", encoding="utf-8").read())
+with tab_help, st.container(key="ayuda"):
+    basics, topics = ui.split_help(open("docs/como_funciona.md", encoding="utf-8").read())
+    st.subheader("Lo básico", anchor=False)
+    st.markdown(basics)
+    st.subheader("Más a fondo", anchor=False)
+    for topic, text in topics:
+        with st.expander(topic):
+            st.markdown(text)

@@ -62,6 +62,7 @@ red Wi-Fi puede entrar a la "Network URL" que imprime Streamlit
 
 ```
 app.py                  interfaz (Streamlit), separada por competición
+futpicks/ui.py          piezas visuales: casillas 1 X 2, lista de partidos, tarjetas de picks (estilos en ui.css)
 futpicks/config.py      ligas soportadas y parámetros por defecto
 futpicks/data.py        descarga, caché y normalización de datos
 futpicks/model.py       modelo Dixon-Coles (ajuste con gradiente analítico)

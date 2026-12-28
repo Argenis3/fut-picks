@@ -10,3 +10,42 @@ gatherUsageStats = false
 # Menú de arriba a la derecha reducido: en el celular ocupa menos.
 toolbarMode = "minimal"
 
+# Tema. Al definir [theme.light] y [theme.dark], la app sigue el modo del
+# sistema. Los colores propios de las casillas, el marcatextos, etc. están en
+# futpicks/ui.py (TOKENS): si cambias un color aquí, revisa también allá.
+[theme]
+font = "Archivo:https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap"
+baseRadius = "6px"
+showWidgetBorder = true
+headingFontSizes = ["2.75rem", "1.9rem", "1.5rem", "1.25rem", "1.1rem", "1rem"]
+headingFontWeights = [800, 750, 750, 700, 700, 700]
+metricValueFontSize = "1.9rem"
+metricValueFontWeight = 700
+
+[theme.light]
+primaryColor = "#2340D9"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EFF2F9"
+textColor = "#16204A"
+borderColor = "#D3DAEA"
+chartCategoricalColors = ["#2340D9", "#E0562B"]
+dataframeBorderColor = "#DFE4F0"
+dataframeHeaderBackgroundColor = "#EFF2F9"
+
+[theme.light.sidebar]
+backgroundColor = "#EFF2F9"
+secondaryBackgroundColor = "#FFFFFF"
+
+[theme.dark]
+primaryColor = "#8DA2FF"
+backgroundColor = "#101833"
+secondaryBackgroundColor = "#1A2549"
+textColor = "#E9EDFA"
+borderColor = "#33406F"
+chartCategoricalColors = ["#8DA2FF", "#E76624"]
+dataframeBorderColor = "#2A3661"
+dataframeHeaderBackgroundColor = "#1A2549"
+
+[theme.dark.sidebar]
+backgroundColor = "#0B1128"
+secondaryBackgroundColor = "#1A2549"
