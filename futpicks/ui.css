@@ -1,0 +1,140 @@
+/* Estilos de Fut picks. Los colores (--fp-*) se definen en ui.py según el modo.
+   Archivo es una familia con eje de ancho: los títulos y números van condensados
+   (font-stretch 75%) y el texto corrido en ancho normal. */
+
+h1, h2, h3, h4, [role="dialog"] [data-testid="stHeading"],
+[data-testid="stMetricValue"], .fp-brand, .fp-tally b, .fp-cell b, .fp-score,
+.fp-pick h4, .fp-pick dd, .fp-verdict b { font-stretch: 75%; letter-spacing: 0; }
+.stApp h1 { line-height: 1; }
+[data-testid="stMarkdownContainer"] h4 { font-size: 1.3rem; font-weight: 700; }
+.stMainBlockContainer { max-width: 1160px; padding-top: 3.25rem; padding-bottom: 4rem; }
+[data-testid="stTabs"] [role="tab"] p { font-size: 1rem; font-weight: 600; }
+.fp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.fp-soft { color: var(--fp-suave); }
+mark { background: var(--fp-marca); color: var(--fp-sobre-marca); padding: 0 .3em; border-radius: 3px;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
+/* Marca y conteos */
+.fp-brand { display: flex; align-items: center; gap: .6rem; font-size: 1.7rem; font-weight: 800; line-height: 1; }
+.fp-brand-box { display: inline-flex; gap: 2px; }
+.fp-brand-box i { width: 1.1rem; height: 1.5rem; display: grid; place-items: center; font-style: normal; font-size: .9rem;
+  border-radius: 3px; background: rgba(var(--fp-ink), .16); }
+.fp-brand-box i:first-child { background: var(--fp-marca); color: var(--fp-sobre-marca); }
+.fp-tally { display: flex; flex-wrap: wrap; gap: .25rem 1.75rem; align-items: baseline; color: var(--fp-suave); }
+.fp-tally b { font-size: 1.75rem; font-weight: 750; color: var(--fp-texto); font-variant-numeric: tabular-nums; }
+
+/* Casillas */
+.fp-cells { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
+.fp-cell { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 0; padding: .3rem .2rem; border-radius: 4px; color: var(--fp-texto);
+  background: rgba(var(--fp-ink), calc(.05 + var(--a, 0) * .95)); font-variant-numeric: tabular-nums; text-align: center; }
+.fp-cell small { font-size: .75rem; line-height: 1.15; }
+.fp-cell b { font-size: 1.15rem; font-weight: 700; line-height: 1.15; }
+.fp-cell.fp-full { color: var(--fp-sobre-ink); }
+.fp-cell.fp-value { background: var(--fp-marca); color: var(--fp-sobre-marca); }
+/* Goles y ambos anotan: solo contorno, para que el 1 X 2 mande en el renglón */
+.fp-more .fp-cell:not(.fp-value) { background: none; color: var(--fp-texto); box-shadow: inset 0 0 0 1px var(--fp-linea); }
+.fp-more .fp-cell b { font-weight: 600; }
+.fp-cell.fp-empty { color: var(--fp-suave); }
+
+/* Lista de partidos */
+.fp-list h2 { font-size: 1.9rem; font-weight: 750; margin: 0; padding: 1.75rem 0 0; }
+.fp-list > h2:first-child { padding-top: .25rem; }
+.fp-list h3 { font-size: 1.35rem; font-weight: 700; margin: 0; padding: 1rem 0 0; }
+.fp-day { padding: .75rem 0 .35rem; font-size: .9rem; color: var(--fp-suave); border-bottom: 1px solid var(--fp-linea); }
+.fp-row { display: grid; grid-template-columns: 3.25rem minmax(9rem, 1fr) 11.5rem 13rem 5.75rem; gap: 1rem; align-items: center;
+  width: 100%; padding: .5rem; font: inherit; color: inherit; text-align: left; cursor: pointer;
+  background: none; border: 0; border-bottom: 1px solid var(--fp-linea); }
+.fp-row:focus-visible { outline: 3px solid rgb(var(--fp-ink)); outline-offset: 2px; border-radius: 4px; }
+@media (hover: hover) { .fp-row:hover { background: var(--fp-hoja); } .fp-row:hover .fp-team > span { text-decoration: underline;
+  text-underline-offset: 3px; text-decoration-thickness: 1px; } }
+.fp-time { color: var(--fp-suave); font-variant-numeric: tabular-nums; }
+.fp-teams { display: grid; gap: .1rem; min-width: 0; }
+.fp-team { display: flex; justify-content: space-between; gap: .75rem; font-weight: 600; line-height: 1.35; }
+.fp-team > span { overflow-wrap: anywhere; }
+.fp-team em { font-style: normal; font-weight: 500; color: var(--fp-suave); font-variant-numeric: tabular-nums; }
+.fp-note { font-size: .875rem; color: var(--fp-suave); text-align: right; white-space: nowrap; }
+.fp-note mark { font-weight: 700; padding-block: .15em; }
+
+/* Picks */
+.fp-pick { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(12rem, 1fr) 13.5rem; gap: 1rem 2rem; align-items: center; }
+[class*="st-key-pick_"] [data-testid="stExpander"] details { border: 0; background: none; }
+[class*="st-key-pick_"] [data-testid="stExpander"] summary { padding-inline: 0; }
+.fp-pick p { margin: 0; line-height: 1.4; }
+.fp-pick h4 { margin: 0 0 .35rem; padding: 0; font-size: 1.6rem; font-weight: 750; line-height: 1.2; }
+.fp-pick dl.fp-pick-nums, .fp-pick-nums div, .fp-pick-nums dt, .fp-pick-nums dd { margin: 0; padding: 0; }
+.fp-pick-nums { display: grid; grid-template-columns: 1.3fr 1.1fr .8fr; gap: 1rem; align-items: end; width: 100%; }
+.fp-pick-nums dt { font-size: .875rem; font-weight: 400; color: var(--fp-suave); }
+.fp-pick-nums dd { margin: 0; font-size: 1.35rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.fp-pick-nums .fp-odds dd { font-size: 2.1rem; font-weight: 800; }
+.fp-bar { display: grid; grid-template-columns: 4.25rem 1fr 2.5rem; gap: .5rem; align-items: center; font-size: .9rem; line-height: 1.55; }
+.fp-bar i, .fp-likely i { display: block; height: 6px; background: rgba(var(--fp-ink), .1); border-radius: 0 3px 3px 0; }
+.fp-bar u, .fp-likely u { display: block; height: 100%; background: rgb(var(--fp-ink)); border-radius: 0 3px 3px 0; }
+.fp-bar.fp-market u { background: var(--fp-mercado); }
+.fp-bar.fp-final u { background: var(--fp-texto); }
+.fp-bar b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Análisis de un partido */
+.fp-board p { margin: 0; }
+.fp-score { display: grid; grid-template-columns: 1fr auto 1fr; gap: 1.25rem; align-items: center; padding-top: .75rem;
+  font-size: 2rem; font-weight: 750; line-height: 1.05; }
+.fp-score > span { overflow-wrap: anywhere; }
+.fp-score > span:first-child { text-align: right; }
+.fp-score strong { font-size: 3.5rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fp-score strong i { font-style: normal; font-weight: 400; padding: 0 .15em; color: var(--fp-suave); }
+.fp-score-note { text-align: center; padding: .15rem 0 1.1rem; }
+.fp-big .fp-cell { padding: .8rem .5rem; justify-content: flex-start; }
+.fp-big .fp-cell small { font-size: .95rem; }
+.fp-big .fp-cell b { font-size: 2.4rem; font-weight: 800; }
+.fp-extra { margin-top: 3px; }
+.fp-extra .fp-cell { padding: .5rem; }
+.fp-extra .fp-cell small { font-size: .9rem; }
+.fp-extra .fp-cell b { font-size: 1.5rem; }
+.fp-cell-odds { font-size: .875rem; line-height: 1.35; }
+.fp-verdict { height: 100%; padding: .8rem 1rem; border-radius: 6px; background: var(--fp-hoja); }
+.fp-verdict b { font-size: 1.2rem; font-weight: 700; }
+.fp-verdict p { margin: .15rem 0 0; line-height: 1.45; }
+.fp-verdict.fp-si { background: var(--fp-marca); color: var(--fp-sobre-marca); }
+.fp-likely { width: 100%; border-collapse: collapse; }
+.fp-likely th, .fp-likely td { padding: .45rem 0; border: 0; border-bottom: 1px solid var(--fp-linea); text-align: right;
+  font-weight: 600; font-variant-numeric: tabular-nums; vertical-align: top; }
+.fp-likely th:first-child { text-align: left; width: 62%; }
+.fp-likely thead th { font-size: .875rem; font-weight: 400; color: var(--fp-suave); }
+.fp-likely i { margin-top: .3rem; }
+.fp-grid { overflow-x: auto; }
+.fp-grid table { border-collapse: separate; border-spacing: 3px; font-variant-numeric: tabular-nums; }
+.fp-grid caption { text-align: left; color: var(--fp-suave); padding-bottom: .35rem; }
+.fp-grid td, .fp-grid th { border: 0; padding: .45rem .3rem; min-width: 3rem; text-align: center; }
+.fp-grid th { font-weight: 700; min-width: 1.5rem; }
+.fp-grid tbody td { border-radius: 4px; background: rgba(var(--fp-ink), calc(.05 + var(--a) * .95)); }
+.fp-grid td.fp-full { color: var(--fp-sobre-ink); }
+
+/* Ayuda: renglones de largo legible */
+.st-key-ayuda { max-width: 72ch; }
+
+@media (max-width: 900px) {
+  .fp-row { grid-template-columns: 2.9rem minmax(0, 1fr) 10rem 4.75rem; gap: .75rem; }
+  .fp-row .fp-more { display: none; }
+  .fp-pick { grid-template-columns: 1fr 1fr; }
+  .fp-pick-what { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .stMainBlockContainer { padding: 3rem 1rem 3rem; }
+  .stApp h1 { font-size: 2.2rem; }
+  .fp-tally { gap: 0 1.1rem; }
+  .fp-tally b { font-size: 1.4rem; }
+  .fp-row { grid-template-columns: minmax(0, 1fr) 8.5rem; gap: .15rem .75rem; padding: .6rem 0; }
+  .fp-time { grid-column: 1; font-size: .875rem; }
+  .fp-note { grid-column: 2; grid-row: 1; }
+  .fp-teams { grid-column: 1; grid-row: 2; }
+  .fp-row .fp-cells:not(.fp-more) { grid-column: 2; grid-row: 2; }
+  .fp-pick { grid-template-columns: 1fr; gap: .8rem; }
+  .fp-score { font-size: 1.35rem; gap: .6rem; }
+  .fp-score strong { font-size: 2.4rem; }
+  .fp-big .fp-cell b { font-size: 1.8rem; }
+  .fp-big .fp-cell small { font-size: .875rem; }
+  .fp-big .fp-cell { padding-inline: .2rem; }
+  .fp-cell-odds, .fp-extra .fp-cell small { font-stretch: 80%; font-size: .875rem; }
+  .fp-grid table { width: 100%; }
+  .fp-grid td, .fp-grid th { min-width: 0; padding: .4rem .1rem; font-size: .8rem; }
+}
