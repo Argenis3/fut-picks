@@ -1,6 +1,6 @@
 """Piezas visuales de la app: colores, estilos y bloques de HTML.
 
-La portada es un campo de noche con el titular al centro; debajo, el fondo es liso
+La portada es una cancha vista desde arriba, en azul plano; debajo, el fondo es liso
 para que manden los números. La idea de los datos es una boleta de quiniela: cada partido son tres casillas
 1 X 2. Mientras más probable es un resultado, más tinta azul lleva su casilla,
 y el amarillo de marcatextos se reserva para una sola cosa: las selecciones
@@ -34,12 +34,12 @@ TOKENS = {
     "light": {
         "fondo": "#FFFFFF", "hoja": "#F6F8FC", "texto": "#16204A", "suave": "#566081", "linea": "#D3DAEA",
         "ink": "35, 64, 217", "sobre-ink": "#FFFFFF", "marca": "#FFE04A", "sobre-marca": "#16204A",
-        "mercado": "#8089A6",
+        "mercado": "#8089A6", "cancha": "#2340D9",
     },
     "dark": {
         "fondo": "#101833", "hoja": "#1A2549", "texto": "#E9EDFA", "suave": "#A5B0D3", "linea": "#33406F",
         "ink": "141, 162, 255", "sobre-ink": "#0B1128", "marca": "#FFD92E", "sobre-marca": "#101833",
-        "mercado": "#8791B5",
+        "mercado": "#8791B5", "cancha": "#2438A8",
     },
 }
 

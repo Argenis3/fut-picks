@@ -11,10 +11,13 @@ h1, h2, h3, h4, [role="dialog"] [data-testid="stHeading"] { letter-spacing: -.03
 
 /* Portada: de lado a lado aunque el contenido tenga un ancho máximo */
 .st-key-hero { position: relative; padding: 1.75rem 0 3rem; margin-bottom: 1rem; min-height: 30rem; color: #fff; align-items: center; }
-.st-key-hero::before { content: ""; position: absolute; inset: 0 calc(50% - 50vw); background:
-  radial-gradient(45% 75% at 100% 100%, rgba(214, 176, 112, .55), transparent),
-  radial-gradient(50% 90% at 78% 0%, rgba(104, 140, 168, .75), transparent),
-  linear-gradient(100deg, #0A1024 0%, #1A2B4C 45%, #35506C 100%); }
+/* Color plano (la misma tinta de las casillas) y las líneas de una cancha vista desde arriba:
+   círculo central detrás del titular y un área en cada orilla. */
+.st-key-hero::before { content: ""; position: absolute; inset: 0 calc(50% - 50vw); background-color: var(--fp-cancha);
+  background-repeat: no-repeat; background-position: 50% calc(50% + 2.75rem), 0 8rem, 100% 8rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='610' height='1600' fill='none' stroke='white' stroke-opacity='.22' stroke-width='2'%3E%3Ccircle cx='305' cy='800' r='300'/%3E%3Cpath d='M305 0V500M305 1100V1600'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='520' fill='none' stroke='white' stroke-opacity='.22' stroke-width='2'%3E%3Cpath d='M-2 40H220V480H-2M-2 160H80V360H-2M220 190A92 92 0 0 1 220 330'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='520' fill='none' stroke='white' stroke-opacity='.22' stroke-width='2'%3E%3Cpath d='M262 40H40V480H262M262 160H180V360H262M40 190A92 92 0 0 0 40 330'/%3E%3C/svg%3E"); }
 .st-key-hero > * { position: relative; }
 /* Si Streamlit muestra su barra (en la nube sí), la nuestra empieza debajo */
 .stApp:has([data-testid="stToolbar"]) .st-key-hero { padding-top: 3.9rem; }
@@ -44,8 +47,8 @@ h1, h2, h3, h4, [role="dialog"] [data-testid="stHeading"] { letter-spacing: -.03
 @media (min-width: 1240px) {
   .fp-floats { display: block; }
   .fp-float { position: absolute; width: 13rem; padding: .9rem 1rem 1rem; text-align: left; border-radius: 8px;
-    background: rgba(10, 16, 36, .62); border: 1px solid rgba(255, 255, 255, .22);
-    --fp-ink: 141, 162, 255; --fp-texto: #fff; --fp-sobre-ink: #0B1128; }
+    background: #fff; color: #16204A; --fp-ink: 35, 64, 217; --fp-texto: #16204A; --fp-sobre-ink: #fff;
+    --fp-marca: #FFE04A; --fp-sobre-marca: #16204A; }
   .fp-float:nth-child(1) { left: -2.5rem; top: 3.5rem; }
   .fp-float:nth-child(2) { right: -2.5rem; top: 1.5rem; }
   .fp-float:nth-child(3) { right: -.5rem; top: 15.75rem; }
@@ -189,6 +192,7 @@ mark { background: var(--fp-marca); color: var(--fp-sobre-marca); padding: 0 .3e
 @media (max-width: 640px) {
   .stMainBlockContainer { padding: 0 1rem 3rem; }
   .st-key-hero { min-height: 27rem; padding: 1rem 0 2rem; }
+  .st-key-hero::before { background-size: auto, 0 0, 0 0; }
   .st-key-topbar > :has(> .st-key-nav) { order: 3; flex: 1 0 100%; }
   .st-key-nav { justify-content: flex-start; }
   .st-key-topbar > :has(.st-key-settings), .st-key-topbar > .st-key-settings { margin-left: auto; }
